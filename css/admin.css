@@ -583,3 +583,12 @@
   .ad-pop-fechas{position:fixed !important;left:10px !important;right:10px !important;top:auto !important;bottom:10px;max-height:calc(100vh - 20px);overflow:auto;}
   .ad-dona{justify-content:center;}
 }
+
+/* ---------- eliminar cliente (solo administrador) ---------- */
+.ad-card.ad-peligro{border-color:#fecaca;background:linear-gradient(180deg,#fff,#fffafa);}
+.ad-card.ad-peligro h3{color:#b91c1c;}
+.ad-btn-peligro{display:inline-flex;align-items:center;gap:8px;background:#fff;color:#b91c1c;border:1px solid #fca5a5;transition:background-color .2s ease,border-color .2s ease;}
+.ad-btn-peligro:hover{background:#fef2f2;border-color:#ef4444;}
+.ad-btn-peligro:focus-visible{outline:2px solid #ef4444;outline-offset:2px;}
+.ad-borrar-lista{margin-top:8px;}
+#modalBg .btn-danger:disabled{opacity:.45;cursor:not-allowed;}

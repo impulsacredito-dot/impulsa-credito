@@ -913,6 +913,109 @@
   function irA(v) { vista = v; cerrarDrawer(); cerrarMenu(); render(); window.scrollTo({ top: 0, behavior: "smooth" }); }
   function abrirFicha(id) { fic.id = id; irA("ficha"); }
 
+  /* ---------- eliminar a un cliente (solo administrador) ----------
+     Orden seguro: 1) el servidor revisa (sin borrar nada), 2) se borran
+     sus fotos de Storage, 3) el servidor borra la cuenta y, en cascada,
+     todos sus datos. Si el paso 1 falla, no se toca nada.
+     La protección real vive en supabase-eliminar-cliente.sql. */
+  var ICO_PAPELERA = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>';
+  async function listarFotos(prefijo, prof) {
+    var r = await api("/storage/v1/object/list/" + BUCKET, { method: "POST", body: JSON.stringify({ prefix: prefijo, limit: 1000, offset: 0 }) }) || [];
+    var out = [];
+    for (var i = 0; i < r.length; i++) {
+      var x = r[i];
+      if (!x || !x.name) continue;
+      var ruta = prefijo + "/" + x.name;
+      if (x.id === null || x.id === undefined) { if ((prof || 0) < 4) out = out.concat(await listarFotos(ruta, (prof || 0) + 1)); }
+      else out.push(ruta);
+    }
+    return out;
+  }
+  async function borrarFotos(id) {
+    var rutas = await listarFotos(id);
+    for (var i = 0; i < rutas.length; i += 100) {
+      await api("/storage/v1/object/" + BUCKET, { method: "DELETE", body: JSON.stringify({ prefixes: rutas.slice(i, i + 100) }) });
+    }
+    var quedan = rutas.length ? await listarFotos(id) : [];
+    if (quedan.length) throw new Error("No se pudieron borrar " + plural(quedan.length, "foto", "fotos") + ". Revisa que ejecutaste supabase-eliminar-cliente.sql en Supabase.");
+    return rutas.length;
+  }
+  function errorEliminar(e) {
+    if (faltaFuncion(e)) return "Primero ejecuta supabase-eliminar-cliente.sql en Supabase (una sola vez).";
+    return (e && e.message) || "Error de conexión. Inténtalo de nuevo.";
+  }
+  async function revisarEliminacion(c) {
+    return api("/rest/v1/rpc/admin_eliminar_cliente", { method: "POST", body: JSON.stringify({ p_id: c.id, p_documento: String(c.perfil.documento || ""), p_solo_revisar: true }) });
+  }
+  async function pedirEliminarCliente(c) {
+    if (!esAdmin()) return;
+    if (eq.lista === null) { try { await cargarEquipo(); } catch (e) {} }
+    var p = c.perfil, dni = String(p.documento || "").trim(), comp = c.ops.filter(completada), pp = c.ops.filter(pendiente);
+    var deEquipo = (eq.lista || []).some(function (t) { return t.id === c.id; });
+    if (deEquipo || pp.length) {
+      IC.modal({ title: "Todavía no se puede eliminar",
+        html: "<p>" + (deEquipo
+          ? "<b>" + esc(nombre(c)) + "</b> es parte de tu equipo. Primero quítale el acceso en <b>Equipo y accesos</b>."
+          : "<b>" + esc(nombre(c)) + "</b> tiene " + plural(pp.length, "operación por pagar", "operaciones por pagar") + ". Cancélalas o márcalas como pagadas antes de eliminarlo.") + "</p>",
+        actions: [{ label: "Entendido", cls: "btn-primary" }] });
+      return;
+    }
+    var nFotos = c.docs.length * 3 + c.tarjetas.length;
+    var lista = [
+      ["Su cuenta", "ya no podrá entrar"],
+      ["DNI y selfie", c.docs.length ? plural(c.docs.length, "envío", "envíos") : "no subió"],
+      ["Tarjetas", c.tarjetas.length ? String(c.tarjetas.length) : "ninguna"],
+      ["Cuentas bancarias", c.cuentas.length ? String(c.cuentas.length) : "ninguna"],
+      ["Operaciones", c.ops.length ? String(c.ops.length) : "ninguna"],
+      ["Notas internas", c.notas.length ? String(c.notas.length) : "ninguna"]
+    ];
+    IC.modal({
+      title: "Eliminar a " + nombre(c),
+      html: '<p class="muted">Se borra para siempre, también en Supabase:</p>' +
+        '<dl class="ad-filas ad-borrar-lista">' + lista.map(function (x) { return "<div><dt>" + esc(x[0]) + "</dt><dd>" + esc(x[1]) + "</dd></div>"; }).join("") + "</dl>" +
+        (nFotos ? '<p class="muted" style="font-size:.8rem;margin-top:6px">Sus fotos se borran de Storage antes que la cuenta.</p>' : "") +
+        (comp.length ? '<ul class="ad-avisos" style="margin-top:12px"><li class="warn"><b>' + plural(comp.length, "operación completada", "operaciones completadas") + " por " + esc(dinero(sumar(comp, "monto"))) +
+          '</b> dejarán de contar en el Dashboard y en tus reportes. Descárgalas antes si las necesitas para tu contabilidad.<br><button type="button" class="btn btn-outline-dark btn-sm" id="adBorrarExcel" style="margin-top:8px">' + ICO.excel + " Descargar sus operaciones</button></li></ul>" : "") +
+        '<p class="muted" style="margin-top:10px;font-size:.8rem">Sus reclamos del Libro de Reclamaciones se conservan. La Auditoría registra quién lo eliminó.</p>' +
+        '<div class="field mt-8"><label for="adBorrarDni">Para confirmar, escribe su número de documento: <b>' + esc(dni) + "</b></label>" +
+        '<input id="adBorrarDni" inputmode="numeric" autocomplete="off" spellcheck="false" maxlength="20" placeholder="' + esc(dni) + '"></div>' +
+        '<p class="form-error hidden" id="adBorrarErr" role="alert"></p>',
+      actions: [{ label: "Volver", cls: "btn-outline-dark" },
+        { label: "Eliminar para siempre", cls: "btn-danger", keepOpen: true, onClick: function (b) { eliminarCliente(c, b); } }]
+    });
+    var inp = $("adBorrarDni"), btnOk = null;
+    document.querySelectorAll("#modalBg button").forEach(function (x) { if (/Eliminar para siempre/.test(x.textContent)) btnOk = x; });
+    function revisar() { if (btnOk) btnOk.disabled = inp.value.replace(/\s/g, "") !== dni.replace(/\s/g, ""); }
+    if (inp) { inp.addEventListener("input", revisar); setTimeout(function () { inp.focus(); }, 50); }
+    revisar();
+    if ($("adBorrarExcel")) $("adBorrarExcel").addEventListener("click", function () {
+      descargarCSV("operaciones-" + (dni || "cliente") + "-" + isoLocal(new Date()), filasOperaciones(c.ops));
+    });
+  }
+  async function eliminarCliente(c, b) {
+    var err = $("adBorrarErr"), inp = $("adBorrarDni"), dni = String(c.perfil.documento || "").trim();
+    function mal(t) { if (err) { err.textContent = t; err.classList.remove("hidden"); } b.disabled = false; b.textContent = "Eliminar para siempre"; if (inp) inp.disabled = false; }
+    if (!inp || inp.value.replace(/\s/g, "") !== dni.replace(/\s/g, "")) return mal("El documento no coincide.");
+    if (ocupado) return;
+    ocupado = true; b.disabled = true; inp.disabled = true; if (err) err.classList.add("hidden");
+    try {
+      b.textContent = "Revisando...";
+      await revisarEliminacion(c);
+      b.textContent = "Borrando fotos...";
+      var n = await borrarFotos(c.id);
+      b.textContent = "Borrando la cuenta...";
+      await api("/rest/v1/rpc/admin_eliminar_cliente", { method: "POST", body: JSON.stringify({ p_id: c.id, p_documento: dni, p_solo_revisar: false }) });
+      IC.closeModal();
+      IC.toast(nombre(c) + " fue eliminado" + (n ? " junto con " + plural(n, "foto", "fotos") : "") + ".", "ok");
+      ocupado = false;
+      try { await cargar(); } catch (e) {}
+      irA("clientes");
+    } catch (e) {
+      ocupado = false;
+      mal(errorEliminar(e));
+    }
+  }
+
   /* ======================= PANTALLAS ======================= */
 
   /* ---------- Dashboard ejecutivo ---------- */
@@ -1161,11 +1264,14 @@
           "</section>" +
           '<section class="ad-card"><div class="ad-card-tit"><div><h3>Línea de tiempo</h3><p>Todo lo que pasó con este cliente</p></div></div><ul class="ad-linea">' +
             linea.slice(0, 30).map(function (x) { return '<li class="' + (x[2] ? "gris" : "") + '">' + esc(x[1]) + "<time>" + esc(fechaHora(x[0])) + "</time></li>"; }).join("") + "</ul></section>" +
+          (esAdmin() ? '<section class="ad-card ad-peligro"><div class="ad-card-tit"><div><h3>Eliminar cliente</h3><p>Borra su cuenta, sus datos y sus fotos para siempre. No se puede deshacer.</p></div></div>' +
+            '<button class="btn btn-sm ad-btn-peligro" id="adEliminarCli">' + ICO_PAPELERA + " Eliminar cliente</button></section>" : "") +
         "</div></div>";
 
     if (verFotos()) pintarFotos(cont);
     $("adVolver").addEventListener("click", function () { irA("clientes"); });
     if ($("adWaFicha")) $("adWaFicha").addEventListener("click", function () { waCliente(p); });
+    if ($("adEliminarCli")) $("adEliminarCli").addEventListener("click", function () { pedirEliminarCliente(c); });
     filasClicables(cont, function (k) { abrirOperacion(c.ops[+k]); });
     if ($("adGuardarNota")) $("adGuardarNota").addEventListener("click", function () {
       var t = $("adNota").value.trim();
@@ -1449,6 +1555,7 @@
     if (h.accion === "ingreso_panel") return "entró al panel";
     if (h.accion === "equipo_alta") return "dio acceso de " + (d.rol === "soporte" ? "soporte" : "consulta") + " a " + (d.nombre || d.email || "una persona");
     if (h.accion === "equipo_baja") return "quitó el acceso a " + (d.nombre || "una persona");
+    if (h.accion === "cliente_eliminado") return "eliminó al cliente " + (d.nombre || "") + (d.dni_final ? " (DNI ···" + d.dni_final + ")" : "") + (d.operaciones ? " con " + plural(d.operaciones, "operación", "operaciones") : "");
     if (h.accion === "equipo_edicion") {
       if (d.rol && d.rol_antes && d.rol !== d.rol_antes) return "cambió el acceso de " + (d.nombre || "una persona") + " a " + (NOMBRE_ROL[d.rol] || d.rol);
       return "editó el perfil de " + (d.nombre || "una persona");
@@ -1476,7 +1583,7 @@
     (eq.lista || []).forEach(function (t) { personas[t.email] = { nombre: t.nombre, avatar: t.avatar }; });
     var lista = datos.historial.filter(function (h) {
       if (!enRango(h.creado_en, aud.rango)) return false;
-      if (aud.filtro === "cambios") return h.accion === "cambio_estado";
+      if (aud.filtro === "cambios") return h.accion === "cambio_estado" || h.accion === "cliente_eliminado";
       if (aud.filtro === "ingresos") return h.accion === "ingreso_panel";
       if (aud.filtro === "equipo") return /^equipo_/.test(h.accion);
       return true;
