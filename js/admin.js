@@ -1112,7 +1112,7 @@
   function tarjetaPendiente(item, i) {
     var p = (item.cliente && item.cliente.perfil) || {}, f = item.fila;
     var fotos = item.clase === "identidad"
-      ? [["DNI — frente", f.dni_frontal, f.tiene_dni_frontal], ["DNI — reverso", f.dni_posterior, f.tiene_dni_posterior], ["Selfie", f.selfie, f.tiene_selfie]]
+      ? [["DNI — frente", f.dni_frontal, f.tiene_dni_frontal], ["DNI — reverso", f.dni_posterior, f.tiene_dni_posterior], ["Selfie con DNI", f.selfie, f.tiene_selfie]]
       : [["Tarjeta (frente) o estado de cuenta", f.foto_frontal, f.tiene_foto_frontal]].concat(f.foto_posterior || f.tiene_foto_posterior ? [["Tarjeta — reverso", f.foto_posterior, f.tiene_foto_posterior]] : []);
     return '<article class="ad-card"><header class="ad-card-head"><div>' +
         '<span class="ad-tipo ' + (item.clase === "identidad" ? "t-id" : "t-card") + '">' + (item.clase === "identidad" ? "Identidad" : "Tarjeta") + "</span>" +
@@ -1221,7 +1221,7 @@
     c.tarjetas.forEach(function (t) { linea.push([t.creado_en, "Registró la tarjeta " + (t.banco || "") + " ····" + (t.ultimos4 || ""), true]); });
     c.ops.forEach(function (o) { linea.push([o.creado_en, "Pidió la operación " + (o.codigo || "") + " por " + dinero(o.monto), true]); if (o.completada_en && !(esAdmin() && hay.historial)) linea.push([o.completada_en, "Operación " + (o.codigo || "") + " pagada", false]); });
     linea.sort(function (a, b) { return new Date(b[0]) - new Date(a[0]); });
-    var fotosId = idn ? [["DNI — frente", idn.dni_frontal, idn.tiene_dni_frontal], ["DNI — reverso", idn.dni_posterior, idn.tiene_dni_posterior], ["Selfie", idn.selfie, idn.tiene_selfie]] : [];
+    var fotosId = idn ? [["DNI — frente", idn.dni_frontal, idn.tiene_dni_frontal], ["DNI — reverso", idn.dni_posterior, idn.tiene_dni_posterior], ["Selfie con DNI", idn.selfie, idn.tiene_selfie]] : [];
 
     cont.innerHTML =
       '<button class="ad-boton-sec ad-volver" id="adVolver">‹ Volver a clientes</button>' +

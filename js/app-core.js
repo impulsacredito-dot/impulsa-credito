@@ -230,7 +230,7 @@
     var idDone = user.identity.status === "verified";
     var idReview = user.identity.status === "review";
     var steps = [
-      { key: "identity", title: "Verifica tu identidad", desc: idReview ? "Estamos revisando tus documentos" : "Sube tu DNI y una selfie", done: idDone, review: idReview, route: "#/identificacion", cta: "Verificar" },
+      { key: "identity", title: "Verifica tu identidad", desc: idReview ? "Estamos revisando tus documentos" : "Sube tu DNI y una selfie sosteniéndolo", done: idDone, review: idReview, route: "#/identificacion", cta: "Verificar" },
       { key: "card", title: "Registra tu tarjeta", desc: "Agrega la tarjeta de crédito que quieres efectivizar.", done: user.cards.length > 0, route: "#/tarjetas/nueva", cta: "Agregar tarjeta" },
       { key: "account", title: "Agrega tu cuenta bancaria", desc: "Donde recibirás tu dinero.", done: user.accounts.length > 0, route: "#/cuentas/nueva", cta: "Agregar cuenta" },
       { key: "op", title: "Crea tu primera operación", desc: "Recibe tu efectivo el mismo día.", done: user.ops.length > 0, route: "#/operacion", cta: "Nueva operación" }

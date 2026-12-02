@@ -224,18 +224,94 @@
   function cardById(id) { return user.cards.find(function (c) { return c.id === id; }); }
   function accountById(id) { return user.accounts.find(function (a) { return a.id === id; }); }
 
-  /* dropzone reutilizable: devuelve html; bind(el, onImage) engancha eventos */
-  function dropzoneHTML(id, label, hint, capture) {
+  /* dropzone reutilizable: devuelve html; bind(el, onImage) engancha eventos.
+     Sin el atributo "capture": así el celular deja elegir entre cámara,
+     galería o archivos (con "capture" abría la cámara directo). */
+  function dropzoneHTML(id, label, hint, accept) {
     return '<div class="dropzone" id="' + id + '">' +
-      '<input type="file" accept="image/*"' + (capture ? ' capture="' + capture + '"' : "") + '>' +
+      '<input type="file" accept="' + esc(accept || "image/*") + '" aria-label="' + esc(label) + '">' +
       '<div class="ic">' + ic("image", 22) + "</div><b>" + esc(label) + "</b><span>" + esc(hint) + "</span></div>";
   }
+  /* botones bajo la foto: elegir un archivo o tomarla con la cámara */
+  function botonesFotoHTML(camId) {
+    return '<div class="dz-actions foto-botones">' +
+      '<button type="button" class="btn btn-sm btn-outline-dark" data-elegir>' + ic("image", 14) + " Elegir de galería o archivos</button>" +
+      '<button type="button" class="btn btn-sm btn-soft" id="' + camId + '">' + ic("camera", 14) + " Tomar foto</button></div>";
+  }
+
+  /* PDF (estado de cuenta): se convierte su primera página en imagen.
+     pdf.js se carga solo cuando alguien elige un PDF. */
+  var PDFJS = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/";
+  var PDFJS_SRI = "sha512-q+4liFwdPC/bNdhUpZx6aXDx/h77yEQtn4I1slHydcbZK34nLaR3cAeYSJshoxIOq3mjEf7xJE8YWIUHMn+oCQ==";
+  var cargandoPdfJs = null;
+  function cargarPdfJs() {
+    if (window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
+    if (cargandoPdfJs) return cargandoPdfJs;
+    cargandoPdfJs = new Promise(function (ok, mal) {
+      var s = document.createElement("script");
+      s.src = PDFJS + "pdf.min.js"; s.integrity = PDFJS_SRI; s.crossOrigin = "anonymous"; s.referrerPolicy = "no-referrer";
+      s.onload = function () {
+        if (!window.pdfjsLib) { cargandoPdfJs = null; mal(new Error("pdf")); return; }
+        window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS + "pdf.worker.min.js";
+        ok(window.pdfjsLib);
+      };
+      s.onerror = function () { cargandoPdfJs = null; mal(new Error("pdf")); };
+      document.head.appendChild(s);
+    });
+    return cargandoPdfJs;
+  }
+  function pedirClavePdf(incorrecta, listo, cancelar) {
+    IC.modal({
+      title: "Tu PDF tiene contraseña",
+      html: '<p class="muted">' + (incorrecta ? "La contraseña no es correcta. Inténtalo otra vez." : "Muchos bancos protegen el estado de cuenta con una contraseña, casi siempre tu número de DNI.") + "</p>" +
+        '<div class="field mt-8"><label for="clavePdf">Contraseña del PDF</label><input id="clavePdf" type="password" autocomplete="off"></div>' +
+        '<p class="small text-muted">Solo se usa para abrir el archivo en tu celular o computadora. No se guarda ni se envía.</p>',
+      persistent: true,
+      actions: [{ label: "Cancelar", cls: "btn-outline-dark", onClick: cancelar },
+        { label: "Abrir", cls: "btn-primary", onClick: function () { listo(((document.getElementById("clavePdf") || {}).value) || ""); } }]
+    });
+    setTimeout(function () { var i = document.getElementById("clavePdf"); if (i) i.focus(); }, 60);
+  }
+  function pdfAImagen(file) {
+    return cargarPdfJs().then(function (lib) {
+      return file.arrayBuffer().then(function (buf) {
+        var tarea = lib.getDocument({ data: new Uint8Array(buf) });
+        return new Promise(function (ok, mal) {
+          tarea.onPassword = function (darClave, motivo) {
+            pedirClavePdf(motivo === lib.PasswordResponses.INCORRECT_PASSWORD, darClave, function () { tarea.destroy(); mal(new Error("cancelado")); });
+          };
+          tarea.promise.then(ok, mal);
+        });
+      });
+    }).then(function (doc) { return doc.getPage(1); }).then(function (page) {
+      var base = page.getViewport({ scale: 1 }), vp = page.getViewport({ scale: Math.min(2.5, 1600 / base.width) });
+      var c = document.createElement("canvas"); c.width = Math.round(vp.width); c.height = Math.round(vp.height);
+      var ctx = c.getContext("2d"); ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, c.width, c.height);
+      return page.render({ canvasContext: ctx, viewport: vp }).promise.then(function () { return IC.compressImage(c.toDataURL("image/jpeg", 0.92), 1400, 0.85); });
+    });
+  }
+
   function bindDropzone(el, onImage) {
     var input = el.querySelector("input");
+    var aceptaPdf = /pdf/.test(input.getAttribute("accept") || "");
     function handle(file) {
-      if (!file || !/^image\//.test(file.type)) { IC.toast("Selecciona una imagen (JPG o PNG).", "err"); return; }
+      if (!file) return;
+      var esPdf = file.type === "application/pdf" || /\.pdf$/i.test(file.name || "");
+      if (esPdf && aceptaPdf) {
+        el.classList.add("loading");
+        pdfAImagen(file).then(function (data) { el.classList.remove("loading"); onImage(data); }).catch(function (e) {
+          el.classList.remove("loading");
+          if (e && e.message === "cancelado") return;
+          IC.toast("No pudimos abrir ese PDF. Toma una captura de pantalla del estado de cuenta y súbela.", "err");
+        });
+        return;
+      }
+      if (!/^image\//.test(file.type)) { IC.toast(aceptaPdf ? "Elige una foto (JPG o PNG) o un PDF." : "Elige una foto (JPG o PNG).", "err"); return; }
       el.classList.add("loading");
-      IC.compressImage(file, 1100, 0.8).then(function (data) { onImage(data); }).catch(function () { IC.toast("No se pudo procesar la imagen.", "err"); });
+      IC.compressImage(file, 1100, 0.8).then(function (data) { el.classList.remove("loading"); onImage(data); }).catch(function () {
+        el.classList.remove("loading");
+        IC.toast("No pudimos leer esa foto. Prueba con otra o toma una captura de pantalla.", "err");
+      });
     }
     input.addEventListener("change", function () { handle(input.files[0]); input.value = ""; });
     ["dragenter", "dragover"].forEach(function (ev) { el.addEventListener(ev, function (e) { e.preventDefault(); el.classList.add("drag"); }); });
@@ -251,6 +327,14 @@
     if (onCamera) el.querySelector("[data-cam]").addEventListener("click", function (e) { e.stopPropagation(); onCamera(); });
   }
 
+  /* dibujo de ejemplo: persona con su DNI junto a la cara */
+  var SELFIE_DNI_SVG = '<svg viewBox="0 0 160 120" width="120" height="90" fill="none" stroke="#0F1512" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">' +
+    '<rect x="6" y="6" width="148" height="108" rx="14" fill="#F0FDF4" stroke="#BBF7D0"/>' +
+    '<path d="M28 114c0-22 14-36 32-36s32 14 32 36" fill="#fff"/><circle cx="60" cy="50" r="20" fill="#fff"/>' +
+    '<path d="M52 52h.01M68 52h.01" stroke-width="4"/><path d="M54 61c4 3 8 3 12 0"/>' +
+    '<rect x="92" y="40" width="54" height="36" rx="5" fill="#22C55E"/><rect x="98" y="47" width="14" height="17" rx="2" fill="#fff" stroke-width="2"/>' +
+    '<path d="M118 50h20M118 57h14M100 69h40" stroke="#fff" stroke-width="2.5"/><path d="M88 84c2-6 6-10 10-8" stroke-width="3"/></svg>';
+
   /* cámara en vivo (getUserMedia) */
   function openCamera(facing, shape, onCapture) {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { IC.toast("Tu navegador no permite usar la cámara aquí. Sube una foto.", "err"); return; }
@@ -258,7 +342,7 @@
     var bg = IC.modal({
       title: "Tomar foto",
       persistent: true,
-      html: '<div class="cam-wrap"><video autoplay playsinline muted></video><div class="cam-frame ' + (shape === "rect" ? "rect" : "") + '"></div></div><p class="small mt-8 text-muted">Centra el ' + (shape === "rect" ? "documento" : "rostro") + " dentro del marco y captura.</p>",
+      html: '<div class="cam-wrap"><video autoplay playsinline muted></video><div class="cam-frame ' + (shape === "rect" ? "rect" : shape === "selfie" ? "selfie" : "") + '"></div></div><p class="small mt-8 text-muted">' + (shape === "rect" ? "Centra el documento dentro del marco y captura." : shape === "selfie" ? "Centra tu cara y tu DNI dentro del marco. Que el DNI se lea bien." : "Centra tu rostro dentro del marco y captura.") + "</p>",
       actions: [
         { label: "Cancelar", cls: "btn-outline-dark", onClick: stop },
         { label: "📸 Capturar", onClick: function () {
@@ -391,7 +475,7 @@
     if (idn.status === "review" || idn.status === "verified") {
       var html = '<div class="wizard"><div class="card"><div class="wz-h"><div class="ic">' + ic("shield", 24) + '</div><h3>Verificación de identidad</h3><p>' + (idn.status === "verified" ? "Tu identidad fue verificada. ¡Ya puedes operar!" : "Recibimos tus documentos. Los revisamos en horario de " + esc(P.verificationHours || "oficina") + ".") + "</p></div>" +
         '<div style="text-align:center">' + statusBadge(idn.status) + '<div class="small text-muted mt-8">Enviado: ' + IC.fmtDateTime(idn.submittedAt) + "</div></div>" +
-        '<div class="doc-grid mt-24">' + [["front", "DNI frontal"], ["back", "DNI posterior"], ["selfie", "Selfie"]].map(function (k) { return '<figure class="doc-thumb"><div class="doc-img"><img src="' + idn[k[0]] + '" alt="' + k[1] + '"></div><figcaption>' + k[1] + "</figcaption></figure>"; }).join("") + "</div>" +
+        '<div class="doc-grid mt-24">' + [["front", "DNI frontal"], ["back", "DNI posterior"], ["selfie", "Selfie con DNI"]].map(function (k) { return '<figure class="doc-thumb"><div class="doc-img"><img src="' + idn[k[0]] + '" alt="' + k[1] + '"></div><figcaption>' + k[1] + "</figcaption></figure>"; }).join("") + "</div>" +
         '<div class="wz-actions"><a href="#/inicio" class="btn btn-outline-dark">← Volver al inicio</a>' + (idn.status === "review" ? '<button class="btn btn-soft" id="resend">Volver a enviar fotos</button>' : "") + "</div></div></div>";
       return { title: "Identificación", html: html, mount: function (el) {
         var r = el.querySelector("#resend");
@@ -402,11 +486,11 @@
     var steps = [
       { key: "front", title: "Documento – Parte frontal", sub: "Sube una foto clara del frente de tu documento de identidad", capture: "environment", shape: "rect", tips: ["Enfocada", "Sin brillos", "Bordes visibles", "No capturas de pantalla"] },
       { key: "back", title: "Documento – Parte posterior", sub: "Ahora la parte de atrás de tu documento", capture: "environment", shape: "rect", tips: ["Enfocada", "Sin brillos", "Bordes visibles", "No capturas de pantalla"] },
-      { key: "selfie", title: "Selfie de verificación", sub: "Tómate una foto con buena iluminación, sin lentes ni gorra", capture: "user", shape: "face", tips: ["Rostro completo", "Buena luz", "Sin lentes ni gorra", "Solo tú en la foto"] }
+      { key: "selfie", title: "Selfie con tu DNI", sub: "Tómate una foto sosteniendo tu DNI junto a tu cara, con el frente del DNI mirando a la cámara", capture: "user", shape: "selfie", tips: ["Tu cara y tu DNI completos", "Que el DNI se pueda leer", "Buena luz, sin lentes ni gorra", "Solo tú en la foto"] }
     ];
     var data = { front: idn.front, back: idn.back, selfie: idn.selfie };
     var step = 0;
-    var html = '<div class="wizard"><div class="wizard-top"><button class="icon-btn" id="wzBack">' + ic("left", 16) + '</button><div class="wz-steps">' + steps.map(function (s, i) { return '<div class="wz-step" data-i="' + i + '"><i>' + (i + 1) + "</i>" + ["FRONTAL", "POSTERIOR", "SELFIE"][i] + "</div>" + (i < 2 ? '<div class="wz-line"></div>' : ""); }).join("") + '</div><span class="small text-green" id="wzLabel"></span></div><div class="card" id="wzBody"></div></div>';
+    var html = '<div class="wizard"><div class="wizard-top"><button class="icon-btn" id="wzBack">' + ic("left", 16) + '</button><div class="wz-steps">' + steps.map(function (s, i) { return '<div class="wz-step" data-i="' + i + '"><i>' + (i + 1) + "</i>" + ["FRONTAL", "POSTERIOR", "SELFIE + DNI"][i] + "</div>" + (i < 2 ? '<div class="wz-line"></div>' : ""); }).join("") + '</div><span class="small text-green" id="wzLabel"></span></div><div class="card" id="wzBody"></div></div>';
 
     return { title: "Identificación", html: html, mount: function (el) {
       var body = el.querySelector("#wzBody");
@@ -417,13 +501,15 @@
         el.querySelectorAll(".wz-line").forEach(function (l, i) { l.classList.toggle("done", i < step); });
         body.innerHTML = '<div class="wz-h"><div class="ic">' + ic(s.key === "selfie" ? "user" : "id", 24) + "</div><h3>" + esc(s.title) + "</h3><p>" + esc(s.sub) + "</p></div>" +
           '<div class="note green">' + ic("shield", 18) + "<div><b>Tu información está protegida.</b> Tus fotos se usan únicamente para verificar tu identidad.</div></div>" +
-          '<div class="mt-16">' + dropzoneHTML("dz", s.key === "selfie" ? "Sube tu selfie o usa la cámara" : "Arrastra o toca para subir la foto", "JPG o PNG · Máx. 10MB", s.capture) + "</div>" +
-          '<div class="dz-actions"><button type="button" class="btn btn-sm btn-soft" id="camBtn">' + ic("camera", 14) + " Usar cámara</button></div>" +
+          (s.key === "selfie" ? '<div class="selfie-ejemplo" aria-hidden="true">' + SELFIE_DNI_SVG + '<p><b>Así:</b> tu cara y tu DNI juntos, los dos completos y bien iluminados.</p></div>' : "") +
+          '<div class="mt-16">' + dropzoneHTML("dz", s.key === "selfie" ? "Toca para subir tu selfie con DNI" : "Toca para subir la foto", "Desde tu galería, tus archivos o la cámara · JPG o PNG") + "</div>" +
+          botonesFotoHTML("camBtn") +
           '<div class="tips"><b>ASEGÚRATE QUE LA FOTO ESTÉ:</b><div class="tips-grid">' + s.tips.map(function (t) { return '<div class="tip">' + ic("check", 14) + esc(t) + "</div>"; }).join("") + "</div></div>" +
           '<div class="wz-actions"><button type="button" class="btn btn-outline-dark" id="prev"' + (step === 0 ? " disabled" : "") + '>← Atrás</button><span class="mid">' + (step === 2 ? "Al enviar, revisamos tus datos en menos de 24h" : "Puedes cambiar la foto antes de continuar") + '</span><button type="button" class="btn btn-primary" id="next" disabled>' + (step === 2 ? "Enviar para revisión ✓" : "Continuar →") + "</button></div>";
         var dz = body.querySelector("#dz"), next = body.querySelector("#next");
         function setImage(d) { data[s.key] = d; showPreview(dz, d, function () { data[s.key] = null; render(); }, function () { openCamera(s.capture, s.shape, setImage); }); next.disabled = false; }
         bindDropzone(dz, setImage);
+        body.querySelector("[data-elegir]").addEventListener("click", function () { var i = body.querySelector("#dz input"); if (i) i.click(); else { data[s.key] = null; render(); setTimeout(function () { var j = body.querySelector("#dz input"); if (j) j.click(); }, 0); } });
         if (data[s.key]) setImage(data[s.key]);
         body.querySelector("#camBtn").addEventListener("click", function () { openCamera(s.capture, s.shape, setImage); });
         body.querySelector("#prev").addEventListener("click", function () { if (step > 0) { step--; render(); } });
@@ -484,20 +570,21 @@
       '<p class="small text-muted mt-8">Sube <b>una</b> de estas dos opciones:</p>' +
       '<div class="doc-opciones" role="radiogroup" aria-label="Qué vas a subir">' +
         '<label class="doc-op"><input type="radio" name="docTipo" value="tarjeta" checked>' + DOC_ICO.tarjeta + '<span><b>Foto de tu tarjeta</b><small>Solo el lado de adelante</small></span></label>' +
-        '<label class="doc-op"><input type="radio" name="docTipo" value="estado">' + DOC_ICO.estado + '<span><b>Estado de cuenta</b><small>Foto o captura de tu banco</small></span></label>' +
+        '<label class="doc-op"><input type="radio" name="docTipo" value="estado">' + DOC_ICO.estado + '<span><b>Estado de cuenta</b><small>PDF, captura o foto de tu banco</small></span></label>' +
       "</div>" +
       '<ol class="doc-pasos" id="docPasos"></ol>' +
-      '<div class="mt-16" id="frontWrap">' + dropzoneHTML("dzFront", "Sube o toma la foto", "JPG o PNG, desde tu celular o computadora", "environment") + "</div>" +
-      '<div class="dz-actions"><button type="button" class="btn btn-sm btn-soft" id="camFront">' + ic("camera", 14) + " Usar cámara</button></div>" +
+      '<div class="mt-16" id="frontWrap"></div>' +
+      botonesFotoHTML("camFront") +
+      '<p class="error-campo hidden" id="errFoto">Sube la foto de tu tarjeta o de tu estado de cuenta.</p>' +
       '<p class="small text-muted mt-8">🔒 Nunca te pediremos el CVV ni la clave de tu tarjeta.</p>' +
       "</div><div>" +
-      '<div class="field"><label>Banco</label><div class="bank-select" id="bankSel">' + banks.map(function (b) { return '<div class="bank-opt" data-bank="' + esc(b.name) + '">' + bankDot(b.name) + esc(b.name) + "</div>"; }).join("") + "</div></div>" +
-      '<div class="grid-2"><div class="field"><label>Marca</label><select id="brand">' + (P.cardBrands || []).map(function (b) { return "<option>" + esc(b) + "</option>"; }).join("") + '</select></div><div class="field"><label>Últimos 4 dígitos</label><input id="last4" inputmode="numeric" maxlength="4" placeholder="Ej. 4598"><span class="hint">Solo los últimos 4</span></div></div>' +
-      '<div class="field"><label>Nombre del titular (como figura en la tarjeta)</label><input id="holder" placeholder="Escribe el nombre impreso en tu tarjeta" autocomplete="off"></div>' +
+      '<div class="field" id="fBanco"><label>Banco</label><div class="bank-select" id="bankSel">' + banks.map(function (b) { return '<div class="bank-opt" data-bank="' + esc(b.name) + '">' + bankDot(b.name) + esc(b.name) + "</div>"; }).join("") + '</div><span class="error">Elige el banco de tu tarjeta</span></div>' +
+      '<div class="grid-2"><div class="field"><label>Marca</label><select id="brand">' + (P.cardBrands || []).map(function (b) { return "<option>" + esc(b) + "</option>"; }).join("") + '</select></div><div class="field" id="fLast4"><label>Últimos 4 dígitos</label><input id="last4" inputmode="numeric" maxlength="4" placeholder="Ej. 4598"><span class="hint">Solo los últimos 4</span><span class="error">Escribe los 4 últimos dígitos</span></div></div>' +
+      '<div class="field" id="fHolder"><label>Nombre del titular (como figura en la tarjeta)</label><input id="holder" placeholder="Escribe el nombre impreso en tu tarjeta" autocomplete="off"><span class="error">Escribe el nombre como aparece en la tarjeta</span></div>' +
       '<div class="field"><label>Día de pago</label><input id="payDay" inputmode="numeric" maxlength="2" placeholder="Ej. 15"><span class="hint">Día del mes en que vence el pago</span></div>' +
       '<label class="check"><input type="checkbox" id="primary"' + (state.primary ? " checked" : "") + '> Usar como tarjeta de crédito principal</label>' +
-      '<button class="btn btn-primary btn-block btn-lg mt-24" id="saveCard" disabled>Registrar Tarjeta de Crédito</button>' +
-      '<p class="small text-muted mt-8" id="faltaCard"></p>' +
+      '<button class="btn btn-primary btn-block btn-lg mt-24" id="saveCard">Registrar Tarjeta de Crédito</button>' +
+      '<div class="falta-aviso hidden" id="faltaCard" role="alert"></div>' +
       "</div></div></div>" +
       '<div class="note blue mt-16">' + ic("info", 18) + "<div><b>Ten en cuenta:</b> verificamos tarjetas en horario de " + esc(P.verificationHours || "oficina") + ". Fuera de ese horario, se verifica el siguiente día hábil.</div></div></div>";
 
@@ -507,7 +594,7 @@
         tarjeta: ["Toma la foto del <b>frente</b> de tu tarjeta.",
                   "En el siguiente paso, <b>tapa los números con el dedo</b>. Deja visibles tu nombre y los últimos 4 dígitos.",
                   "Toca <b>Listo</b> y registra tu tarjeta."],
-        estado: ["Toma una foto o captura de tu <b>estado de cuenta</b>.",
+        estado: ["Sube el <b>PDF</b>, una captura o una foto de tu <b>estado de cuenta</b>.",
                  "Que se vean <b>tu nombre, tu banco</b> y los últimos 4 dígitos de la tarjeta.",
                  "Si aparece el número completo, tápalo en el siguiente paso y toca <b>Listo</b>."]
       };
@@ -520,14 +607,27 @@
       });
       renderPasos();
       function renderCC() {}
+      var intento = false;
+      function faltantes() {
+        var f = [];
+        if (!state.front) f.push(["foto", "la foto de tu tarjeta o estado de cuenta", "#frontWrap"]);
+        if (!state.bank) f.push(["banco", "el banco", "#fBanco"]);
+        if (!/^\d{4}$/.test(state.last4)) f.push(["last4", "los últimos 4 dígitos", "#fLast4"]);
+        if (state.holder.trim().length <= 2) f.push(["holder", "el nombre del titular", "#fHolder"]);
+        return f;
+      }
       function validate() {
-        var falta = [];
-        if (!state.bank) falta.push("elige tu banco");
-        if (!/^\d{4}$/.test(state.last4)) falta.push("escribe los últimos 4 dígitos");
-        if (state.holder.trim().length <= 2) falta.push("escribe el nombre del titular");
-        if (!state.front) falta.push("sube la foto");
-        el.querySelector("#saveCard").disabled = falta.length > 0;
-        el.querySelector("#faltaCard").textContent = falta.length ? "Para continuar: " + falta.join(", ") + "." : "";
+        if (!intento) return [];
+        var f = faltantes(), q = function (k) { return f.some(function (x) { return x[0] === k; }); };
+        el.querySelector("#fBanco").classList.toggle("invalid", q("banco"));
+        el.querySelector("#fLast4").classList.toggle("invalid", q("last4"));
+        el.querySelector("#fHolder").classList.toggle("invalid", q("holder"));
+        el.querySelector("#frontWrap").classList.toggle("falta-foto", q("foto"));
+        el.querySelector("#errFoto").classList.toggle("hidden", !q("foto"));
+        var aviso = el.querySelector("#faltaCard");
+        aviso.classList.toggle("hidden", !f.length);
+        aviso.innerHTML = f.length ? "<b>Te falta completar:</b><ul>" + f.map(function (x) { return "<li>" + esc(x[1]) + "</li>"; }).join("") + "</ul>" : "";
+        return f;
       }
       el.querySelectorAll(".bank-opt").forEach(function (b) { b.addEventListener("click", function () { el.querySelectorAll(".bank-opt").forEach(function (x) { x.classList.remove("active"); }); b.classList.add("active"); state.bank = b.dataset.bank; renderCC(); validate(); }); });
       el.querySelector("#brand").addEventListener("change", function () { state.brand = this.value; });
@@ -540,7 +640,7 @@
       function setupPhoto(key, wrapId, dzId, label, hint) {
         var wrap = el.querySelector("#" + wrapId);
         function fresh() {
-          wrap.innerHTML = dropzoneHTML(dzId, label, hint, "environment");
+          wrap.innerHTML = dropzoneHTML(dzId, label, hint, "image/*,application/pdf");
           bindDropzone(wrap.querySelector("#" + dzId), function (data) { maskEditor(wrap, data, function (masked) { state[key] = masked; showDone(masked); validate(); }, fresh); });
         }
         function showDone(masked) {
@@ -550,14 +650,23 @@
         fresh();
         return { open: function (data) { maskEditor(wrap, data, function (masked) { state[key] = masked; showDone(masked); validate(); }, fresh); } };
       }
-      var front = setupPhoto("front", "frontWrap", "dzFront", "Sube o toma la foto", "JPG o PNG, desde tu celular o computadora");
+      var front = setupPhoto("front", "frontWrap", "dzFront", "Toca para subir la foto o el PDF", "Desde tu galería, tus archivos o la cámara · JPG, PNG o PDF");
       el.querySelector("#camFront").addEventListener("click", function () { openCamera("environment", "rect", front.open); });
+      el.querySelector("[data-elegir]").addEventListener("click", function () { var i = el.querySelector("#frontWrap input[type=file]"); if (i) i.click(); else IC.toast("Toca «Cambiar» para subir otra foto.", "err"); });
       validate();
 
       el.querySelector("#howBtn").addEventListener("click", function () {
-        IC.modal({ title: "¿Cómo registro mi tarjeta?", html: "<ol style='padding-left:18px;font-size:.9rem;line-height:1.7'><li>Elige tu banco y escribe los <b>últimos 4 dígitos</b>.</li><li>Sube <b>una</b> foto: el frente de tu tarjeta <b>o</b> tu estado de cuenta.</li><li>Tapa los números con el dedo: deja visibles tu nombre y los últimos 4 dígitos.</li><li>Toca <b>Listo</b> y luego <b>Registrar</b>.</li></ol><p class='small mt-8'>Nunca te pediremos el CVV ni la clave de tu tarjeta.</p>" });
+        IC.modal({ title: "¿Cómo registro mi tarjeta?", html: "<ol style='padding-left:18px;font-size:.9rem;line-height:1.7'><li>Elige tu banco y escribe los <b>últimos 4 dígitos</b>.</li><li>Sube <b>una</b> foto del frente de tu tarjeta <b>o</b> tu estado de cuenta (también en PDF).</li><li>Tapa los números con el dedo: deja visibles tu nombre y los últimos 4 dígitos.</li><li>Toca <b>Listo</b> y luego <b>Registrar</b>.</li></ol><p class='small mt-8'>Nunca te pediremos el CVV ni la clave de tu tarjeta.</p>" });
       });
       el.querySelector("#saveCard").addEventListener("click", async function () {
+        intento = true;
+        var f = validate();
+        if (f.length) {
+          var primero = el.querySelector(f[0][2]);
+          if (primero) { primero.scrollIntoView({ behavior: "smooth", block: "center" }); var inp = primero.querySelector("input"); if (inp && f[0][0] !== "foto") setTimeout(function () { inp.focus({ preventScroll: true }); }, 350); }
+          IC.toast("Te falta: " + f.map(function (x) { return x[1]; }).join(", ") + ".", "err");
+          return;
+        }
         var btn = this; btn.disabled = true; btn.textContent = "Registrando...";
         var nueva = { id: IC.uid("c"), bank: state.bank, brand: state.brand, last4: state.last4,
                       holder: state.holder.trim(), payDay: state.payDay, primary: state.primary,
@@ -599,21 +708,42 @@
     var banks = P.banks || [];
     var html = '<div class="wizard"><div class="page-h"><div class="left"><a href="#/cuentas" class="icon-btn">' + ic("left", 16) + '</a><div><h2>Agregar Cuenta Bancaria</h2><p>Aquí recibirás el dinero de tus operaciones</p></div></div></div>' +
       '<div class="card"><div class="note green">' + ic("shield", 18) + "<div>La cuenta debe estar <b>a tu nombre</b>. No realizamos depósitos a terceros.</div></div>" +
-      '<div class="field mt-16"><label>Banco</label><div class="bank-select" id="bankSel">' + banks.map(function (b) { return '<div class="bank-opt" data-bank="' + esc(b.name) + '">' + bankDot(b.name) + esc(b.name) + "</div>"; }).join("") + "</div></div>" +
+      '<div class="field mt-16" id="fBancoCta"><label>Banco</label><div class="bank-select" id="bankSel">' + banks.map(function (b) { return '<div class="bank-opt" data-bank="' + esc(b.name) + '">' + bankDot(b.name) + esc(b.name) + '</div>'; }).join("") + '</div><span class="error">Elige el banco de tu cuenta</span></div>' +
       '<div class="grid-2"><div class="field"><label>Tipo de cuenta</label><select id="type">' + (P.accountTypes || ["Ahorros", "Corriente"]).map(function (t) { return "<option>" + esc(t) + "</option>"; }).join("") + '</select></div><div class="field"><label>Moneda</label><select id="currency"><option>Soles (S/)</option><option>Dólares (US$)</option></select></div></div>' +
-      '<div class="field"><label>Número de cuenta</label><input id="number" inputmode="numeric" placeholder="Ej. 19112345678012"><span class="error">Ingresa el número de cuenta (10 a 20 dígitos)</span></div>' +
+      '<div class="field" id="fNumero"><label>Número de cuenta</label><input id="number" inputmode="numeric" placeholder="Ej. 19112345678012"><span class="error">Ingresa el número de cuenta (10 a 20 dígitos)</span></div>' +
       '<div class="field"><label>CCI (código interbancario) <span class="text-muted">— opcional, 20 dígitos</span></label><input id="cci" inputmode="numeric" maxlength="20" placeholder="Ej. 00219100123456780123"></div>' +
-      '<div class="field"><label>Titular de la cuenta</label><input id="holder" placeholder="Nombre del titular de la cuenta" autocomplete="off"></div>' +
+      '<div class="field" id="fTitular"><label>Titular de la cuenta</label><input id="holder" placeholder="Nombre del titular de la cuenta" autocomplete="off"><span class="error">Escribe el nombre del titular de la cuenta</span></div>' +
       '<label class="check"><input type="checkbox" id="primary"' + (user.accounts.length ? "" : " checked") + '> Usar como cuenta principal</label>' +
-      '<div class="wz-actions"><a href="#/cuentas" class="btn btn-outline-dark">Cancelar</a><button class="btn btn-primary" id="save" disabled>Guardar cuenta</button></div></div></div>';
+      '<div class="falta-aviso hidden" id="faltaCta" role="alert"></div>' +
+      '<div class="wz-actions"><a href="#/cuentas" class="btn btn-outline-dark">Cancelar</a><button class="btn btn-primary" id="save">Guardar cuenta</button></div></div></div>';
     return { title: "Mis Cuentas", html: html, mount: function (el) {
       var bank = "";
-      function validate() { el.querySelector("#save").disabled = !(bank && /^\d{10,20}$/.test(el.querySelector("#number").value) && el.querySelector("#holder").value.trim().length > 2); }
+      var intento = false;
+      function validate() {
+        if (!intento) return [];
+        var f = [];
+        if (!bank) f.push(["el banco", "#fBancoCta"]);
+        if (!/^\d{10,20}$/.test(el.querySelector("#number").value)) f.push(["el número de cuenta (10 a 20 dígitos)", "#fNumero"]);
+        if (el.querySelector("#holder").value.trim().length <= 2) f.push(["el nombre del titular", "#fTitular"]);
+        ["#fBancoCta", "#fNumero", "#fTitular"].forEach(function (id) { el.querySelector(id).classList.toggle("invalid", f.some(function (x) { return x[1] === id; })); });
+        var aviso = el.querySelector("#faltaCta");
+        aviso.classList.toggle("hidden", !f.length);
+        aviso.innerHTML = f.length ? "<b>Te falta completar:</b><ul>" + f.map(function (x) { return "<li>" + esc(x[0]) + "</li>"; }).join("") + "</ul>" : "";
+        return f;
+      }
       el.querySelectorAll(".bank-opt").forEach(function (b) { b.addEventListener("click", function () { el.querySelectorAll(".bank-opt").forEach(function (x) { x.classList.remove("active"); }); b.classList.add("active"); bank = b.dataset.bank; validate(); }); });
       el.querySelector("#number").addEventListener("input", function () { this.value = this.value.replace(/\D/g, "").slice(0, 20); validate(); });
       el.querySelector("#holder").addEventListener("input", validate);
       el.querySelector("#cci").addEventListener("input", function () { this.value = this.value.replace(/\D/g, "").slice(0, 20); });
       el.querySelector("#save").addEventListener("click", async function () {
+        intento = true;
+        var f = validate();
+        if (f.length) {
+          var primero = el.querySelector(f[0][1]);
+          if (primero) { primero.scrollIntoView({ behavior: "smooth", block: "center" }); var inp = primero.querySelector("input"); if (inp) setTimeout(function () { inp.focus({ preventScroll: true }); }, 350); }
+          IC.toast("Te falta: " + f.map(function (x) { return x[0]; }).join(", ") + ".", "err");
+          return;
+        }
         var btn = this; btn.disabled = true; btn.textContent = "Guardando...";
         var primary = el.querySelector("#primary").checked;
         var nueva = { id: IC.uid("a"), bank: bank, type: el.querySelector("#type").value,

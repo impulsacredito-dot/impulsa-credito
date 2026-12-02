@@ -663,3 +663,20 @@ button{font-family:inherit;}
 .empty .ic.ilus svg{width:50px;height:50px;}
 .card:hover .empty .ic.ilus{transform:translateY(-2px);box-shadow:inset 0 0 0 1px rgba(34,197,94,.32),0 0 0 7px rgba(34,197,94,.09),0 14px 26px -14px rgba(22,163,74,.6);}
 @media (prefers-reduced-motion:reduce){.empty .ic.ilus{transition:none;}.card:hover .empty .ic.ilus{transform:none;}}
+
+/* ---------- fotos: elegir archivo o tomar foto, y avisos de lo que falta ---------- */
+.foto-botones{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-top:10px;}
+.foto-botones .btn{display:inline-flex;align-items:center;gap:6px;}
+.dropzone.loading{opacity:.6;pointer-events:none;}
+.dropzone.loading::after{content:"Procesando...";font-size:.78rem;font-weight:700;color:var(--green-dark);}
+.selfie-ejemplo{display:flex;align-items:center;gap:14px;margin-top:14px;padding:12px 14px;border:1px solid #bbf7d0;background:#f0fdf4;border-radius:14px;}
+.selfie-ejemplo svg{flex:none;}
+.selfie-ejemplo p{margin:0;font-size:.85rem;color:var(--text);}
+.cam-frame.selfie{border-radius:22px;inset:8% 6%;}
+.field.invalid .bank-select{outline:1.5px solid var(--danger);outline-offset:4px;border-radius:12px;}
+.falta-foto .dropzone{border-color:var(--danger);background:#fef2f2;}
+.error-campo{font-size:.78rem;color:var(--danger);margin:6px 0 0;text-align:center;}
+.falta-aviso{margin-top:12px;padding:12px 14px;border-radius:12px;background:#fef2f2;border:1px solid #fecaca;color:#991b1b;font-size:.86rem;}
+.falta-aviso ul{margin:6px 0 0;padding-left:18px;}
+.falta-aviso li{margin:2px 0;}
+@media (max-width:520px){ .wizard-top #wzLabel{display:none;} }
