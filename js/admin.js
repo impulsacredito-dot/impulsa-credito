@@ -1198,7 +1198,7 @@
       .concat(datos.ops.filter(pendiente).map(function (o) { return { f: o.creado_en, tipo: "pago", o: o, t: "Depositar " + (o.codigo || "") + " · " + (o.nombre || ""), m: dinero(o.neto) }; }))
       .sort(function (a, b) { return new Date(a.f) - new Date(b.f); });
 
-    cont.innerHTML = paraHoyHTML() +
+    cont.innerHTML =
       '<div class="ad-kpis">' +
         kpi(ICO.soles, "Efectivizado", dinero(sumar(comp, "monto")), (conAnterior ? delta(sumar(comp, "monto"), sumar(compA, "monto")) : "") + esc(vs)) +
         kpi(ICO.estrella, "Comisiones ganadas", dinero(sumar(comp, "comision")), (conAnterior ? delta(sumar(comp, "comision"), sumar(compA, "comision")) : "") + esc(vs), "oscuro") +
@@ -1233,14 +1233,6 @@
                       : '<div class="ad-grafico-vacio" style="min-height:150px">Sin operaciones completadas en este periodo.</div>') + "</section>" +
       "</div>";
 
-    cont.querySelectorAll("[data-ir]").forEach(function (b) {
-      b.addEventListener("click", function () {
-        if (b.dataset.ir === "ops") { ops.filtro = "pend_pago"; ops.pag = 1; }
-        if (b.dataset.ir === "reclamos") { recl.filtro = "pendientes"; recl.pag = 1; }
-        if (b.dataset.ir === "pendientes") pend.tipo = "todo";
-        irA(b.dataset.ir);
-      });
-    });
     graficos = [["adGrafDash", cubos, g.gran, dash.metrica]];
     dibujarGrafico("adGrafDash", cubos, g.gran, dash.metrica);
     enlazarSeg("adDashMet", function (v) { dash.metrica = v; render(); });
@@ -1857,24 +1849,6 @@
         : '<div class="ad-vacio"><h3>Sin movimientos en este periodo</h3><p>Prueba con otro periodo o quita el filtro.</p></div>');
     enlazarSeg("adAudFiltro", function (v) { aud.filtro = v; aud.pag = 1; render(); });
     enlazarPaginador(cont, "aud", aud);
-  }
-
-  /* ---------- Para hoy: lo que el equipo tiene que resolver ---------- */
-  function paraHoyHTML() {
-    var it = [], porPagar = datos.ops.filter(pendiente), abiertos = reclamosAbiertos();
-    var urgentes = abiertos.filter(function (r) { return plazoReclamo(r)[0] !== "info"; }).length;
-    it.push(["pendientes", ICO.doc, "Por revisar", datos.pendientes.length, datos.pendientes.length ? "identidades y tarjetas esperan" : "todo al día"]);
-    if (puede("pagar")) it.push(["ops", ICO.deposito, "Por pagar", porPagar.length, porPagar.length ? dinero(sumar(porPagar, "neto")) + " por depositar" : "nada pendiente"]);
-    if (hay.reclamos) it.push(["reclamos", ICO.libro, "Reclamos abiertos", abiertos.length, abiertos.length ? (urgentes ? plural(urgentes, "vence pronto o venció", "vencen pronto o vencieron") : "dentro del plazo") : "ninguno pendiente"]);
-    if (hay.atencion) {
-      var mios = Object.keys(datos.atencion).filter(function (k) { return esMio(atiende(k)); }).length;
-      it.push(["clientes", ICO.mano, "Atiendes tú", mios, mios ? plural(mios, "cliente a tu cargo", "clientes a tu cargo") : "usa «Lo atiendo yo» en la ficha"]);
-    }
-    return '<div class="ad-hoy" aria-label="Para hoy">' + it.map(function (x) {
-      var alerta = x[3] > 0 && x[0] !== "clientes";
-      return '<button type="button" class="ad-hoy-item' + (alerta ? " alerta" : "") + (x[0] === "reclamos" && urgentes ? " urgente" : "") + '" data-ir="' + x[0] + '">' +
-        '<span class="ic">' + x[1] + '</span><span class="txt"><span class="tit">' + esc(x[2]) + "</span><b>" + x[3] + "</b><small>" + esc(x[4]) + "</small></span>" + ICO.chev + "</button>";
-    }).join("") + "</div>";
   }
 
   /* ---------- Reclamos (administrador y Verificador) ---------- */

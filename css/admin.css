@@ -597,22 +597,6 @@
    Diciembre 2026: Para hoy, Verificador, "Lo atiendo yo" y Reclamos
    ===================================================================== */
 
-/* ---------- Para hoy (arriba del dashboard) ---------- */
-.ad-hoy{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;margin-bottom:16px;}
-.ad-hoy-item{display:flex;align-items:center;gap:12px;text-align:left;font:inherit;color:inherit;cursor:pointer;
-  background:#fff;border:1px solid var(--ad-borde,#e5ebe7);border-radius:14px;padding:14px 14px;transition:border-color .2s ease,box-shadow .2s ease,transform .2s ease;}
-.ad-hoy-item:hover{border-color:rgba(34,197,94,.45);box-shadow:0 12px 24px -20px rgba(22,163,74,.6);transform:translateY(-1px);}
-.ad-hoy-item:focus-visible{outline:2px solid var(--ad-verde,#22c55e);outline-offset:2px;}
-.ad-hoy-item .ic{flex:none;width:38px;height:38px;border-radius:12px;display:grid;place-items:center;background:#f1f5f3;color:#5b6b62;}
-.ad-hoy-item .ic svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;}
-.ad-hoy-item.alerta .ic{background:#fef3c7;color:#b45309;}
-.ad-hoy-item.urgente .ic{background:#fee2e2;color:#b91c1c;}
-.ad-hoy-item .txt{flex:1;min-width:0;display:grid;}
-.ad-hoy-item .tit{font-size:.72rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--ad-tenue,#6b7a72);}
-.ad-hoy-item b{font-size:1.35rem;font-weight:800;line-height:1.15;font-variant-numeric:tabular-nums;}
-.ad-hoy-item small{font-size:.74rem;color:var(--ad-tenue,#6b7a72);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-.ad-hoy-item .chev{flex:none;width:16px;height:16px;fill:none;stroke:#9aa8a0;stroke-width:2;}
-
 /* gráficos vacíos más compactos y "Requiere atención" sin cortar textos */
 .ad-grafico .ad-grafico-vacio,#adGrafDash .ad-grafico-vacio{min-height:170px;}
 .ad-lista .txt b{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;}
@@ -650,8 +634,7 @@
 /* ---------- Equipo: cuatro tipos de acceso ---------- */
 .ad-roles.cuatro{grid-template-columns:repeat(4,minmax(0,1fr));}
 @media (max-width:1200px){ .ad-roles.cuatro{grid-template-columns:repeat(2,minmax(0,1fr));} }
-@media (max-width:700px){ .ad-roles.cuatro{grid-template-columns:1fr;} .ad-hoy{grid-template-columns:1fr 1fr;} }
-@media (max-width:560px){ .ad-hoy{gap:8px;} .ad-hoy-item{padding:11px;gap:10px;} .ad-hoy-item small,.ad-hoy-item .chev{display:none;} .ad-hoy-item .ic{width:32px;height:32px;border-radius:10px;} .ad-hoy-item .tit{font-size:.64rem;} .ad-hoy-item b{font-size:1.2rem;} }
+@media (max-width:700px){ .ad-roles.cuatro{grid-template-columns:1fr;} }
 
 /* =================================================================
    Diciembre 2026 (2): Por revisar, Ficha 360°, Reportes y puestos
