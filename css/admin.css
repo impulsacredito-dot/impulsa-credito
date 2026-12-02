@@ -652,3 +652,115 @@
 @media (max-width:1200px){ .ad-roles.cuatro{grid-template-columns:repeat(2,minmax(0,1fr));} }
 @media (max-width:700px){ .ad-roles.cuatro{grid-template-columns:1fr;} .ad-hoy{grid-template-columns:1fr 1fr;} }
 @media (max-width:560px){ .ad-hoy{gap:8px;} .ad-hoy-item{padding:11px;gap:10px;} .ad-hoy-item small,.ad-hoy-item .chev{display:none;} .ad-hoy-item .ic{width:32px;height:32px;border-radius:10px;} .ad-hoy-item .tit{font-size:.64rem;} .ad-hoy-item b{font-size:1.2rem;} }
+
+/* =================================================================
+   Diciembre 2026 (2): Por revisar, Ficha 360°, Reportes y puestos
+   ================================================================= */
+
+/* ---------- colores de cada puesto ---------- */
+.ad-acceso.supervisor{background:#ecfdf5;color:#047857;border-color:#c9f2de;}
+.ad-acceso.verificador{background:#eff6ff;color:#1d4ed8;border-color:#d8e6fd;}
+.ad-acceso.tesoreria{background:#fffbeb;color:#a16207;border-color:#f8e6b0;}
+.ad-acceso.cumplimiento{background:#faf5ff;color:#7e22ce;border-color:#ecdcfb;}
+.ad-acceso.consulta{background:#f3f5f4;color:#55635b;border-color:#e1e8e3;}
+
+/* ---------- Por revisar: una solicitud por fila ---------- */
+.ad-revision{grid-template-columns:1fr;}
+.ad-card.ad-rev{padding:0;overflow:hidden;}
+.ad-rev-cab{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;padding:16px 22px;border-bottom:1px solid var(--ad-borde-2);background:linear-gradient(180deg,#fbfdfc,#fff);}
+.ad-rev-quien{display:flex;align-items:center;gap:12px;min-width:0;}
+.ad-rev-quien > div{min-width:0;}
+.ad-rev-quien h3{margin:6px 0 0;font-size:1.05rem;font-weight:800;letter-spacing:-.01em;overflow-wrap:anywhere;}
+.ad-rev-linea{display:flex;flex-wrap:wrap;gap:6px;align-items:center;}
+.ad-espera{display:inline-flex;align-items:center;gap:6px;font-size:.72rem;font-weight:700;color:var(--ad-suave);background:#f1f5f2;padding:4px 10px;border-radius:999px;white-space:nowrap;}
+.ad-espera::before{content:"";width:7px;height:7px;border-radius:50%;border:2px solid currentColor;opacity:.75;box-sizing:border-box;}
+.ad-espera.tarde{background:#fef3c7;color:#92400e;}
+.ad-rev-der{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
+.ad-rev-cuerpo{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(280px,1fr);gap:22px;padding:20px 22px;align-items:start;}
+.ad-rev-fotos{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;}
+.ad-rev-fotos figure{margin:0;min-width:0;}
+.ad-rev-fotos figcaption{font-size:.68rem;font-weight:800;color:var(--ad-tenue);text-transform:uppercase;letter-spacing:.06em;margin-bottom:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.ad-rev-fotos .ad-foto{height:220px;}
+.ad-rev-fotos.una{grid-template-columns:minmax(0,1fr);}
+.ad-rev-fotos.una .ad-foto{height:280px;}
+.ad-rev-fotos .ad-recibidos{margin:0;}
+.ad-rev-lado{background:#fafcfb;border:1px solid var(--ad-borde-2);border-radius:14px;padding:16px;}
+.ad-rev-lado .ad-bloque-tit{margin:0 0 6px;}
+.ad-rev-lado .ad-control{background:#fff;margin-top:14px;}
+.ad-filas.compacto{grid-template-columns:1fr;}
+.ad-filas.compacto div{padding:7px 0;font-size:.8rem;}
+.ad-card.ad-rev .ad-acciones{margin:0;padding:14px 22px;background:#fbfcfb;border-top:1px solid var(--ad-borde-2);}
+.ad-acciones-izq{display:flex;gap:8px;flex-wrap:wrap;align-items:center;}
+
+/* ---------- Ficha 360°: cabecera ---------- */
+.ad-360-acciones{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:flex-end;}
+.ad-360-cab .ad-meta{overflow-wrap:anywhere;}
+.ad-360-kpis{padding-top:18px;border-top:1px solid var(--ad-borde-2);}
+.ad-360-kpis b{font-variant-numeric:tabular-nums;}
+.ad-360-kpis div:first-child{background:var(--ad-verde-claro);border-color:#cdeedb;}
+.ad-360-kpis div:first-child b{color:var(--ad-verde-txt);}
+
+/* ---------- Reportes ---------- */
+.ad-kpis.ad-kpis-6{grid-template-columns:repeat(6,minmax(0,1fr));gap:14px;}
+.ad-kpis-6 .ad-kpi{padding:16px 18px;}
+.ad-kpis-6 .ad-kpi b{font-size:1.34rem;font-variant-numeric:tabular-nums;}
+.ad-kpis-6 .ad-kpi small{line-height:1.5;}
+.ad-descargas{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;}
+.ad-descarga{display:flex;gap:12px;align-items:center;text-align:left;font:inherit;color:inherit;background:#fff;border:1px solid var(--ad-borde);border-radius:14px;padding:14px 16px;cursor:pointer;min-width:0;transition:border-color .2s ease,box-shadow .2s ease,transform .2s ease;}
+.ad-descarga:hover{border-color:rgba(34,197,94,.5);box-shadow:0 12px 24px -20px rgba(22,163,74,.6);transform:translateY(-1px);}
+.ad-descarga:focus-visible{outline:2px solid var(--ad-verde);outline-offset:2px;}
+.ad-descarga svg{flex:none;width:38px;height:38px;padding:10px;border-radius:12px;background:var(--ad-verde-claro);color:var(--ad-verde-txt);fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;box-sizing:border-box;}
+.ad-descarga span{display:grid;gap:2px;min-width:0;}
+.ad-descarga b{font-size:.86rem;font-weight:800;}
+.ad-descarga small{font-size:.74rem;color:var(--ad-tenue);}
+
+/* ---------- Equipo: matriz de puestos ---------- */
+.ad-matriz th{vertical-align:bottom;text-transform:none;letter-spacing:0;}
+.ad-matriz th small{display:block;margin-top:6px;font-size:.66rem;font-weight:600;color:var(--ad-tenue);}
+.ad-matriz td:first-child,.ad-matriz th:first-child{position:sticky;left:0;z-index:1;background:#fff;min-width:230px;font-weight:600;}
+.ad-matriz th:first-child{background:#fbfcfb;font-size:.68rem;font-weight:800;text-transform:uppercase;letter-spacing:.07em;}
+.ad-matriz tbody tr:hover td{background:#fafcfb;}
+.ad-matriz td:nth-child(2),.ad-matriz th:nth-child(2){background:#f8faf9;}
+.ad-si-no{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;font-size:.8rem;font-weight:800;}
+.ad-si-no.si{background:var(--ad-verde-claro);color:var(--ad-verde-txt);}
+.ad-si-no.no{color:#c3ccc7;}
+.ad-puestos{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px 24px;margin-top:18px;padding-top:16px;border-top:1px solid var(--ad-borde-2);}
+.ad-puestos p{margin:0;font-size:.8rem;color:var(--ad-suave);line-height:1.5;}
+.ad-puestos b{color:var(--ad-texto);}
+
+@media (max-width:1500px){ .ad-kpis.ad-kpis-6{grid-template-columns:repeat(3,minmax(0,1fr));} }
+@media (max-width:980px){
+  .ad-rev-cuerpo{grid-template-columns:1fr;}
+  .ad-descargas{grid-template-columns:1fr;}
+}
+@media (max-width:640px){
+  .ad-kpis.ad-kpis-6{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;}
+  .ad-kpis-6 .ad-kpi{padding:14px;}
+  .ad-kpis-6 .ad-kpi b{font-size:1.08rem;}
+  .ad-rev-cab,.ad-rev-cuerpo{padding:14px 16px;}
+  .ad-card.ad-rev .ad-acciones{padding:12px 16px;}
+  .ad-rev-fotos{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;}
+  .ad-rev-fotos.una{grid-template-columns:1fr;}
+  .ad-rev-fotos .ad-foto{height:150px;}
+  .ad-rev-fotos.una .ad-foto{height:210px;}
+  .ad-acciones-izq{width:100%;}
+  .ad-acciones-izq .btn{flex:1;}
+  .ad-360-acciones{justify-content:flex-start;width:100%;}
+}
+@media (min-width:861px){ .ad-tabla-rep td:first-child,.ad-tabla-rep th:first-child{white-space:nowrap;} .ad-tabla-rep td{padding-top:11px;padding-bottom:11px;} }
+.ad-matriz{font-size:.8rem;}
+.ad-matriz th,.ad-matriz td{padding:9px 8px;}
+.ad-matriz td:first-child,.ad-matriz th:first-child{padding-left:14px;min-width:200px;}
+.ad-matriz .ad-acceso{font-size:.66rem;padding:4px 9px;}
+@media (max-width:640px){ .ad-matriz td:first-child,.ad-matriz th:first-child{min-width:140px;padding-left:10px;} }
+.ad-rev-fotos.sin{display:block;background:#fafcfb;border:1px dashed #d9e2dc;border-radius:14px;padding:16px;}
+.ad-rev-fotos.sin .ad-bloque-tit{margin:0 0 10px;}
+.ad-rev-fotos.sin .ad-recibidos{margin:0 0 10px;}
+@media (max-width:640px){
+  .ad-360-cab{align-items:flex-start;gap:14px;}
+  .ad-360-cab .ad-avatar.grande{width:48px;height:48px;font-size:1rem;}
+  .ad-360-cab .quien{min-width:0;flex:1 1 200px;}
+  .ad-360-cab h2{font-size:1.15rem;}
+  .ad-360-cab .chips .ad-chip{font-size:.68rem;padding:4px 9px;}
+  .ad-360-kpis div:last-child:nth-child(odd){grid-column:1/-1;}
+}

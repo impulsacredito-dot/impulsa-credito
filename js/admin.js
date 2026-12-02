@@ -43,7 +43,7 @@
   var pend = { tipo: "todo" };
   var cli = { q: "", filtro: "todos", orden: "registro", dir: -1, pag: 1 };
   var ops = { q: "", filtro: "todas", orden: "fecha", dir: -1, pag: 1, rango: { clave: "todo" } };
-  var rep = { rango: { clave: "mes" }, agrupar: "auto" };
+  var rep = { rango: { clave: "mes" }, agrupar: "auto", metrica: "monto" };
   var fic = { id: null };
   var eq = { lista: null, error: null };
   var aud = { filtro: "todo", pag: 1, rango: { clave: "todo" } };
@@ -58,13 +58,32 @@
   /* esConsulta: cualquier trabajador (Consulta, Soporte o Verificador): lee los datos
      por consulta_datos() y no escribe directo en las tablas. El Verificador aprueba y
      rechaza solo con la función verificar_decidir(), que revisa su rol en el servidor. */
-  function esConsulta() { return rol === "consulta" || rol === "soporte" || rol === "verificador"; }
+  /* Puestos y permisos. La protección real está en Supabase (supabase-equipo-roles.sql):
+     aquí solo se muestran los botones que cada puesto puede usar. */
+  var PERMISOS = {
+    supervisor:   ["ver_fotos", "ver_contacto", "ver_cuentas", "revisar", "pagar", "notas", "ver_reclamos", "gestionar_reclamos", "auditoria", "exportar"],
+    verificador:  ["ver_fotos", "ver_contacto", "revisar", "notas", "ver_reclamos", "gestionar_reclamos"],
+    tesoreria:    ["ver_contacto", "ver_cuentas", "pagar", "notas", "exportar"],
+    soporte:      ["ver_contacto", "notas", "ver_reclamos", "gestionar_reclamos"],
+    cumplimiento: ["ver_fotos", "ver_contacto", "ver_cuentas", "ver_reclamos", "auditoria", "exportar"],
+    consulta:     []
+  };
+  var permisos = [];
+  function esConsulta() { return !!rol && rol !== "admin"; }
   function esAdmin() { return rol === "admin"; }
-  function esVerificador() { return rol === "verificador"; }
-  function puedeRevisar() { return esAdmin() || esVerificador(); }
-  function verFotos() { return rol === "admin" || rol === "soporte" || rol === "verificador"; }
-  function verContacto() { return esAdmin() || esVerificador(); }
-  var NOMBRE_ROL = { admin: "Administrador", verificador: "Verificador", soporte: "Soporte", consulta: "Consulta", cliente: "Cliente", sistema: "Sistema" };
+  function puede(x) { return esAdmin() || permisos.indexOf(x) >= 0; }
+  function puedeRevisar() { return puede("revisar"); }
+  function verFotos() { return puede("ver_fotos"); }
+  function verContacto() { return puede("ver_contacto"); }
+  var NOMBRE_ROL = { admin: "Administrador", supervisor: "Supervisor", verificador: "Verificación", tesoreria: "Tesorería", soporte: "Atención al cliente", cumplimiento: "Cumplimiento", consulta: "Consulta", cliente: "Cliente", sistema: "Sistema" };
+  var DESC_ROL = {
+    supervisor: "Segundo al mando: todo, menos manejar al equipo y eliminar clientes.",
+    verificador: "Revisa identidades y tarjetas y atiende a los clientes.",
+    tesoreria: "Hace y registra los depósitos y concilia los pagos.",
+    soporte: "Responde a los clientes y atiende reclamos.",
+    cumplimiento: "Revisa todo y la auditoría, sin cambiar nada.",
+    consulta: "Solo mira, con los datos sensibles ocultos."
+  };
   function dinero(n) { return IC.money(n); }
   function plural(n, uno, varios) { return n + " " + (n === 1 ? uno : varios); }
 
@@ -187,7 +206,7 @@
   async function obtenerRol() {
     try {
       var r = await api("/rest/v1/rpc/mi_rol", { method: "POST", body: "{}" });
-      return r === "admin" || r === "consulta" || r === "soporte" || r === "verificador" ? r : null;
+      return r === "admin" || PERMISOS[r] ? r : null;
     } catch (e) {
       if (!e.status) throw e;
       if (!faltaFuncion(e)) return null;
@@ -240,11 +259,11 @@
     datos.atencion = {}; hay.atencion = false;
     try { (await api("/rest/v1/atencion?select=*") || []).forEach(function (a) { datos.atencion[a.cliente_id] = a; }); hay.atencion = true; } catch (e) { hay.atencion = false; }
     datos.reclamos = []; hay.reclamos = false;
-    if (puedeRevisar()) {
+    if (puede("ver_reclamos")) {
       try { datos.reclamos = await api("/rest/v1/rpc/reclamos_listar", { method: "POST", body: "{}" }) || []; hay.reclamos = true; } catch (e) { hay.reclamos = false; }
     }
     datos.historial = []; hay.historial = false;
-    if (esAdmin()) {
+    if (puede("auditoria")) {
       try { datos.historial = await api("/rest/v1/auditoria?select=*&order=creado_en.desc&limit=3000") || []; hay.historial = true; }
       catch (e) { hay.historial = false; }
     }
@@ -333,7 +352,7 @@
     if (nuevo !== "admin" && nuevo !== "consulta" && nuevo !== "soporte") return accesoRetirado();
     rol = nuevo; cacheFotos = {};
     prepararSegunRol();
-    if (!esAdmin() && (vista === "equipo" || vista === "auditoria")) vista = "inicio";
+    if ((!esAdmin() && vista === "equipo") || (!puede("auditoria") && vista === "auditoria") || (!puede("ver_reclamos") && vista === "reclamos")) vista = "inicio";
     cargarPerfil();
     cargar().then(render).catch(function () {});
     IC.toast("Tu acceso cambió a " + NOMBRE_ROL[nuevo] + ".", "ok");
@@ -382,9 +401,9 @@
   }
 
   /* ======================= acciones (solo administrador) ======================= */
-  async function accion(fn, btn, permiteVerificador) {
+  async function accion(fn, btn, permiso) {
     if (ocupado) return;
-    if (!(esAdmin() || (permiteVerificador && esVerificador()))) { IC.toast("Tu acceso no permite hacer este cambio.", "err"); return; }
+    if (!(esAdmin() || (permiso && puede(permiso)))) { IC.toast("Tu puesto no permite hacer este cambio.", "err"); return; }
     ocupado = true;
     if (btn) btn.disabled = true;
     try { await fn(); }
@@ -443,7 +462,7 @@
             var m = (($("adMotivo") && $("adMotivo").value) || "").trim();
             if (m.length < 5) { $("adMotivoErr").classList.remove("hidden"); $("adMotivo").focus(); return; }
             IC.closeModal();
-            accion(function () { return decidir(item, false, m); }, null, true);
+            accion(function () { return decidir(item, false, m); }, null, "revisar");
           } }]
     });
     var lista = MOTIVOS[item.clase === "identidad" ? "identidad" : "tarjeta"];
@@ -452,6 +471,13 @@
     });
   }
   async function cambiarOperacion(op, estado) {
+    if (!esAdmin()) {
+      await api("/rest/v1/rpc/operacion_cambiar", { method: "POST", body: JSON.stringify({ p_id: op.id, p_estado: estado }) })
+        .catch(function (e) { if (faltaFuncion(e)) throw new Error("Falta activar los puestos en Supabase (supabase-equipo-roles.sql)."); throw e; });
+      IC.toast(estado === "completada" ? "Marcada como pagada. El cliente ya fue avisado." : "Operación cancelada.", estado === "completada" ? "ok" : "err");
+      cerrarDrawer(); await cargar(); render();
+      return;
+    }
     await escribir("/rest/v1/operaciones?id=eq." + op.id, "PATCH", { estado: estado });
     var completa = estado === "completada";
     await avisar(op.user_id, completa ? "¡Depósito realizado!" : "Operación cancelada",
@@ -467,7 +493,7 @@
       html: "<p>Vas a marcar como <b>pagada</b> la operación <b>" + esc(op.codigo || "") + "</b> de " + esc(op.nombre || "") + ".</p>" +
             '<p class="muted mt-8">Confirma solo si ya transferiste <b>' + dinero(op.neto) + "</b> a la cuenta " + esc(op.banco_cuenta || "") + " " + esc(op.numero_cuenta || "") + ". El cliente recibirá el aviso y su comprobante.</p>",
       actions: [{ label: "Todavía no", cls: "btn-outline-dark" },
-        { label: "Sí, ya deposité", cls: "btn-primary", onClick: function () { accion(function () { return cambiarOperacion(op, "completada"); }); } }]
+        { label: "Sí, ya deposité", cls: "btn-primary", onClick: function () { accion(function () { return cambiarOperacion(op, "completada"); }, null, "pagar"); } }]
     });
   }
   function confirmarCancelar(op) {
@@ -475,7 +501,7 @@
       title: "Cancelar operación",
       html: "<p>Vas a cancelar la operación <b>" + esc(op.codigo || "") + "</b> de " + esc(op.nombre || "") + ".</p><p class=\"muted mt-8\">El cliente recibirá un aviso. Una operación cancelada no suma comisión.</p>",
       actions: [{ label: "Volver", cls: "btn-outline-dark" },
-        { label: "Sí, cancelar", cls: "btn-danger", onClick: function () { accion(function () { return cambiarOperacion(op, "cancelada"); }); } }]
+        { label: "Sí, cancelar", cls: "btn-danger", onClick: function () { accion(function () { return cambiarOperacion(op, "cancelada"); }, null, "pagar"); } }]
     });
   }
   async function guardarNota(c, texto, btn) {
@@ -485,7 +511,7 @@
       c.notas.unshift(r[0]);
       IC.toast("Nota guardada.", "ok");
       render();
-    }, btn, true);
+    }, btn, "notas");
   }
   /* ---------- WhatsApp con respuestas rápidas ---------- */
   function plantillasWA(p) {
@@ -498,7 +524,7 @@
       ["Tarjeta aprobada", "Hola " + n + ", tu tarjeta quedó verificada. Ya puedes crear tu operación en impulsacredito.com/app → Nueva operación."],
       ["Operación recibida", "Hola " + n + ", recibimos tu solicitud de operación. En breve te enviamos por aquí los datos para realizar el pago."]
     ];
-    if (esAdmin()) l.push(["Depósito realizado", "Hola " + n + ", ya realizamos el depósito en tu cuenta. Puedes ver tu comprobante en impulsacredito.com/app → Comprobantes."]);
+    if (puede("pagar")) l.push(["Depósito realizado", "Hola " + n + ", ya realizamos el depósito en tu cuenta. Puedes ver tu comprobante en impulsacredito.com/app → Comprobantes."]);
     return l;
   }
   function waCliente(p, c) {
@@ -610,12 +636,10 @@
     }
     return '<div class="ad-campo-rol"><span class="ad-campo-tit" id="' + nombreCampo + 'Tit">Tipo de acceso</span>' +
       '<div class="ad-elegir-rol" role="radiogroup" aria-labelledby="' + nombreCampo + 'Tit">' +
-        op("consulta", "Consulta", "Ve clientes y operaciones. No ve fotos.") +
-        op("soporte", "Soporte", "Además ve las fotos del DNI, la selfie y las tarjetas.") +
-        op("verificador", "Verificador", "Aprueba o rechaza documentos, ve fotos y datos de contacto, escribe notas y atiende reclamos.") +
-      "</div><p class=\"ad-campo-nota\">Ninguno marca depósitos, ve números de cuenta completos ni descarga datos.</p></div>";
+        ["supervisor", "verificador", "tesoreria", "soporte", "cumplimiento", "consulta"].map(function (r) { return op(r, NOMBRE_ROL[r], DESC_ROL[r]); }).join("") +
+      "</div><p class=\"ad-campo-nota\">Solo tú manejas al equipo y eliminas clientes. Lo que puede cada puesto está en la tabla de abajo.</p></div>";
   }
-  function rolDe(t) { return t && (t.rol === "soporte" || t.rol === "verificador") ? t.rol : "consulta";
+  function rolDe(t) { return t && PERMISOS[t.rol] ? t.rol : "consulta";
   }
   function rolElegido(nombreCampo) {
     var r = document.querySelector('input[name="' + nombreCampo + '"]:checked');
@@ -664,7 +688,7 @@
 
   /* ======================= Excel (solo administrador) ======================= */
   function descargarCSV(nombreArchivo, filas) {
-    if (!esAdmin()) { IC.toast("Las descargas son solo para el administrador.", "err"); return; }
+    if (!puede("exportar")) { IC.toast("Tu puesto no permite descargar datos.", "err"); return; }
     if (!filas.length) { IC.toast("No hay datos en ese periodo.", "err"); return; }
     var cols = Object.keys(filas[0]), sep = ";";
     function celda(v) {
@@ -1003,11 +1027,11 @@
           '<p class="ad-bloque-tit">Cliente</p><dl class="ad-filas">' + fila("Nombre", op.nombre) + fila("DNI", op.documento) + fila("Celular", op.celular) + "</dl>" +
           '<p class="ad-bloque-tit">Dinero</p><dl class="ad-filas">' + fila("Cobrado a la tarjeta", dinero(op.monto)) + fila("Comisión", dinero(op.comision)) + fila("Recibe", dinero(op.neto)) + "</dl>" +
           '<p class="ad-bloque-tit">Tarjeta y cuenta de destino</p><dl class="ad-filas">' + fila("Tarjeta", (op.banco_tarjeta || "—") + " ···· " + (op.ultimos4 || "")) + fila("Banco de destino", op.banco_cuenta) +
-            fila("Cuenta de destino", op.numero_cuenta, esAdmin() && op.numero_cuenta ? '<button class="ad-copiar" id="adCopiarCta">Copiar</button>' : "") + "</dl>" +
+            fila("Cuenta de destino", op.numero_cuenta, puede("ver_cuentas") && op.numero_cuenta ? '<button class="ad-copiar" id="adCopiarCta">Copiar</button>' : "") + "</dl>" +
           '<p class="ad-bloque-tit">Fechas</p><dl class="ad-filas">' + fila("Solicitada", fechaHora(op.creado_en)) + fila("Depositada", op.completada_en ? fechaHora(op.completada_en) : "—") + "</dl>" +
         "</div><footer>" +
           (c ? '<button class="btn btn-outline-dark btn-sm" id="adDrFicha">Ver ficha 360°</button>' : "") +
-          (esAdmin() && pendiente(op) ? '<button class="btn btn-outline-dark btn-sm" id="adDrCancelar">Cancelar</button><button class="btn btn-primary btn-sm" id="adDrOk">Marcar como pagada</button>' : "") +
+          (puede("pagar") && pendiente(op) ? '<button class="btn btn-outline-dark btn-sm" id="adDrCancelar">Cancelar</button><button class="btn btn-primary btn-sm" id="adDrOk">Marcar como pagada</button>' : "") +
         "</footer></aside>";
     document.body.appendChild(bg);
     bg.addEventListener("click", function (e) { if (e.target === bg) cerrarDrawer(); });
@@ -1231,25 +1255,38 @@
 
   /* ---------- Por revisar ---------- */
   function tarjetaPendiente(item, i) {
-    var p = (item.cliente && item.cliente.perfil) || {}, f = item.fila;
-    var fotos = item.clase === "identidad"
+    var c = item.cliente, p = (c && c.perfil) || {}, f = item.fila, esId = item.clase === "identidad";
+    var fotos = esId
       ? [["DNI — frente", f.dni_frontal, f.tiene_dni_frontal], ["DNI — reverso", f.dni_posterior, f.tiene_dni_posterior], ["Selfie con DNI", f.selfie, f.tiene_selfie]]
       : [["Tarjeta (frente) o estado de cuenta", f.foto_frontal, f.tiene_foto_frontal]].concat(f.foto_posterior || f.tiene_foto_posterior ? [["Tarjeta — reverso", f.foto_posterior, f.tiene_foto_posterior]] : []);
-    return '<article class="ad-card"><header class="ad-card-head"><div>' +
-        '<span class="ad-tipo ' + (item.clase === "identidad" ? "t-id" : "t-card") + '">' + (item.clase === "identidad" ? "Identidad" : "Tarjeta") + "</span>" +
-        "<h3>" + esc(nombre(item.cliente)) + "</h3>" + (item.cliente ? '<div class="ad-atiende-fila">' + atencionHTML(item.cliente, true) + "</div>" : "") +
-        '<p class="ad-meta">' + esc(p.tipo_doc || "DNI") + " " + esc(p.documento || "—") + " · " + esc(p.celular || "sin celular") + " · enviado " + esc(hace(f.creado_en)) + "</p>" +
-      "</div><div>" + chip(f.estado) + "</div></header>" +
-      (item.clase === "tarjeta" ? '<p class="ad-detalle"><b>' + esc(f.banco || "") + "</b> " + esc(f.marca || "") + " ···· " + esc(f.ultimos4 || "") + " · Titular: " + esc(f.titular || "—") + "</p>" : "") +
-      (!verFotos()
-        ? '<ul class="ad-recibidos">' + fotos.map(function (x) { return '<li class="' + (x[2] ? "si" : "no") + '">' + (x[2] ? "✓ " : "✗ ") + esc(x[0]) + "</li>"; }).join("") + "</ul>"
-        : '<div class="ad-fotos">' + fotos.map(function (x) { return "<figure><figcaption>" + esc(x[0]) + '</figcaption><div class="ad-foto" data-foto="' + esc(x[1] || "") + '"><span class="ad-cargando"></span></div></figure>'; }).join("") + "</div>") +
-      (puedeRevisar() ? listaControlHTML(item, i) : "") +
-      '<footer class="ad-acciones"><button class="btn btn-outline-dark btn-sm" data-ficha-p="' + i + '">Ver ficha 360°</button>' +
+    function dato(k, v) { return "<div><dt>" + esc(k) + "</dt><dd>" + esc(v || "—") + "</dd></div>"; }
+    var datosReg = dato("Nombre registrado", nombre(c)) + dato("Documento", (p.tipo_doc || "DNI") + " " + (p.documento || "")) +
+      dato("Celular", p.celular) + dato("Cliente desde", p.creado_en ? fecha(p.creado_en) : "") +
+      (esId ? "" : dato("Banco y marca", (f.banco || "") + " " + (f.marca || "")) + dato("Últimos 4", f.ultimos4) + dato("Titular en la tarjeta", f.titular));
+    var espera = (Date.now() - new Date(f.creado_en)) / 36e5;
+    return '<article class="ad-card ad-rev">' +
+      '<header class="ad-rev-cab">' +
+        '<div class="ad-rev-quien">' + avatarHTML(nombre(c), null) + "<div>" +
+          '<div class="ad-rev-linea"><span class="ad-tipo ' + (esId ? "t-id" : "t-card") + '">' + (esId ? "Identidad" : "Tarjeta") + "</span>" + chip(f.estado) +
+            '<span class="ad-espera' + (espera > 24 ? " tarde" : "") + '">Esperando ' + esc(hace(f.creado_en).replace(/^hace /, "")) + "</span></div>" +
+          "<h3>" + esc(nombre(c)) + "</h3></div></div>" +
+        '<div class="ad-rev-der">' + (c ? atencionHTML(c, true) : "") + "</div>" +
+      "</header>" +
+      '<div class="ad-rev-cuerpo">' +
+        '<div class="ad-rev-fotos' + (!verFotos() ? " sin" : fotos.length === 1 ? " una" : "") + '">' +
+          (!verFotos()
+            ? '<p class="ad-bloque-tit">Documentos recibidos</p><ul class="ad-recibidos">' + fotos.map(function (x) { return '<li class="' + (x[2] ? "si" : "no") + '">' + (x[2] ? "✓ " : "✗ ") + esc(x[0]) + "</li>"; }).join("") + "</ul>" +
+              '<p class="ad-sub">Tu puesto no ve las fotos: las revisa ' + (puedeRevisar() ? "quien aprueba" : "Verificación o tu supervisor") + ".</p>"
+            : fotos.map(function (x) { return '<figure><figcaption>' + esc(x[0]) + '</figcaption><div class="ad-foto" data-foto="' + esc(x[1] || "") + '"><span class="ad-cargando"></span></div></figure>'; }).join("")) +
+        "</div>" +
+        '<aside class="ad-rev-lado"><p class="ad-bloque-tit">Compara con lo registrado</p><dl class="ad-filas compacto">' + datosReg + "</dl>" +
+          (puedeRevisar() ? listaControlHTML(item, i) : "") + "</aside>" +
+      "</div>" +
+      '<footer class="ad-acciones"><div class="ad-acciones-izq"><button class="btn btn-outline-dark btn-sm" data-ficha-p="' + i + '">Ver ficha 360°</button>' +
+        (verContacto() && c ? '<button class="btn btn-outline-dark btn-sm ad-wa" data-wa="' + i + '" title="Escribir por WhatsApp" aria-label="Escribir por WhatsApp">' + ICO.wa + " WhatsApp</button>" : "") + "</div>" +
         (puedeRevisar()
-          ? '<div class="ad-acciones-der"><button class="btn btn-outline-dark btn-sm ad-wa" data-wa="' + i + '" title="Escribir por WhatsApp" aria-label="Escribir por WhatsApp">' + ICO.wa + "</button>" +
-            '<button class="btn btn-danger btn-sm" data-no="' + i + '">Rechazar</button><button class="btn btn-primary btn-sm" data-si="' + i + '" disabled title="Marca primero la lista de control">Aprobar</button></div>'
-          : '<span class="ad-sub">' + (verFotos() ? "Solo el administrador o el Verificador aprueban o rechazan." : "Solo el administrador o el Verificador ven las fotos y aprueban.") + "</span>") +
+          ? '<div class="ad-acciones-der"><button class="btn btn-danger btn-sm" data-no="' + i + '">Rechazar</button><button class="btn btn-primary btn-sm" data-si="' + i + '" disabled title="Marca primero la lista de control">Aprobar</button></div>'
+          : '<span class="ad-sub">Tu puesto no aprueba ni rechaza: avisa a Verificación o a tu supervisor.</span>') +
       "</footer></article>";
   }
   var CONTROL = {
@@ -1273,7 +1310,7 @@
       (lista.length ? '<div class="ad-revision">' + lista.map(function (it) { return tarjetaPendiente(it, todos.indexOf(it)); }).join("") + "</div>" : '<div class="ad-vacio"><h3>Nada en esta categoría</h3></div>');
     enlazarSeg("adPendTipo", function (v) { pend.tipo = v; render(); });
     if (verFotos()) pintarFotos(cont);
-    cont.querySelectorAll("[data-si]").forEach(function (b) { b.addEventListener("click", function () { accion(function () { return decidir(todos[+b.dataset.si], true); }, b, true); }); });
+    cont.querySelectorAll("[data-si]").forEach(function (b) { b.addEventListener("click", function () { accion(function () { return decidir(todos[+b.dataset.si], true); }, b, "revisar"); }); });
     cont.querySelectorAll("[data-control]").forEach(function (f) {
       f.addEventListener("change", function () {
         var listo = Array.prototype.every.call(f.querySelectorAll("input"), function (x) { return x.checked; });
@@ -1315,7 +1352,7 @@
     cont.innerHTML =
       '<div class="ad-barra"><div class="ad-buscador">' + ICO.buscar + '<input id="adBuscarCli" type="search" aria-label="Buscar clientes" placeholder="' + (esConsulta() ? "Buscar por nombre o DNI" : "Buscar por nombre, DNI, celular o correo") + '" value="' + esc(cli.q) + '"></div>' +
         '<div class="ad-filtros">' + filtros.map(function (f) { return '<button class="ad-filtro' + (cli.filtro === f[0] ? " on" : "") + '" data-f="' + f[0] + '">' + f[1] + '<span class="n">' + f[2] + "</span></button>"; }).join("") + "</div>" +
-        (esAdmin() ? '<button class="ad-boton-sec ad-excel" id="adExpCli">' + ICO.excel + "<span>Excel</span></button>" : "") + "</div>" +
+        (puede("exportar") ? '<button class="ad-boton-sec ad-excel" id="adExpCli">' + ICO.excel + "<span>Excel</span></button>" : "") + "</div>" +
       (lista.length
         ? '<div class="ad-tabla-wrap"><table class="ad-tabla cards"><thead><tr>' + th("Cliente", "nombre", cli) + th("Documento") + th("Celular") + th("Identidad") + th("Operaciones", "ops", cli, "centro") + th("Efectivizado", "monto", cli, "dinero") + th("Cliente desde", "registro", cli) + "</tr></thead><tbody>" +
             vis.map(function (c) {
@@ -1356,7 +1393,7 @@
       });
     }
     var linea = [];
-    if (esAdmin() && hay.historial) datos.historial.filter(function (x) { return x.cliente_id === c.id; }).forEach(function (x) { linea.push([x.creado_en, (x.actor_email || (x.actor_rol === "cliente" ? "El cliente" : "Sistema")) + " " + textoAccion(x) + detalleAccion(x), false]); });
+    if (hay.historial) datos.historial.filter(function (x) { return x.cliente_id === c.id; }).forEach(function (x) { linea.push([x.creado_en, (x.actor_email || (x.actor_rol === "cliente" ? "El cliente" : "Sistema")) + " " + textoAccion(x) + detalleAccion(x), false]); });
     linea.push([p.creado_en, "Se registró", true]);
     c.docs.forEach(function (d) { linea.push([d.creado_en, "Subió su DNI y selfie", true]); });
     c.tarjetas.forEach(function (t) { linea.push([t.creado_en, "Registró la tarjeta " + (t.banco || "") + " ····" + (t.ultimos4 || ""), true]); });
@@ -1368,8 +1405,12 @@
       '<button class="ad-boton-sec ad-volver" id="adVolver">‹ Volver a clientes</button>' +
       '<section class="ad-card"><div class="ad-360-cab">' + avatarHTML(nombre(c), null, "grande") +
         '<div class="quien"><h2>' + esc(nombre(c)) + '</h2><p class="ad-meta">' + esc((p.tipo_doc || "DNI") + " " + (p.documento || "")) + " · " + esc(p.celular || "sin celular") + " · " + esc(p.email || "sin correo") + "</p>" +
-          '<div class="chips">' + chip(estadoIdentidad(c)) + '<span class="ad-chip">Cliente desde ' + esc(fecha(p.creado_en)) + '</span><span class="ad-chip">Activo ' + esc(hace(c.ultima)) + "</span>" + atencionHTML(c, true) + "</div></div>" +
-        (verContacto() ? '<button class="btn btn-outline-dark btn-sm ad-wa" id="adWaFicha">' + ICO.wa + " WhatsApp</button>" : "") + "</div>" +
+          '<div class="chips">' + chip(estadoIdentidad(c)) +
+            '<span class="ad-chip">' + plural(c.tarjetas.filter(function (t) { return t.estado === "verificada"; }).length, "tarjeta verificada", "tarjetas verificadas") + "</span>" +
+            '<span class="ad-chip">' + plural(c.cuentas.length, "cuenta", "cuentas") + "</span>" +
+            '<span class="ad-chip">Cliente desde ' + esc(fecha(p.creado_en)) + '</span><span class="ad-chip">Activo ' + esc(hace(c.ultima)) + "</span></div></div>" +
+        '<div class="ad-360-acciones">' + atencionHTML(c, true) +
+          (verContacto() ? '<button class="btn btn-outline-dark btn-sm ad-wa" id="adWaFicha">' + ICO.wa + " WhatsApp</button>" : "") + "</div></div>" +
         '<div class="ad-360-kpis"><div><span>Efectivizado</span><b>' + dinero(sumar(comp, "monto")) + "</b></div><div><span>Comisión generada</span><b>" + dinero(sumar(comp, "comision")) + "</b></div>" +
           "<div><span>Operaciones</span><b>" + comp.length + " de " + c.ops.length + "</b></div><div><span>Ticket promedio</span><b>" + dinero(comp.length ? sumar(comp, "monto") / comp.length : 0) + "</b></div>" +
           "<div><span>Última operación</span><b>" + esc(ultimaOp ? fecha(ultimaOp.creado_en) : "—") + "</b></div></div></section>" +
@@ -1387,7 +1428,7 @@
                 (verFotos() && fs.length ? fotosHTML(fs) : "") + "</div>";
             }).join("") : '<p class="ad-sub">Todavía no registró ninguna tarjeta.</p>') +
             '<p class="ad-bloque-tit">Cuentas donde recibe el dinero</p>' +
-            (c.cuentas.length ? c.cuentas.map(function (a) { return '<dl class="ad-filas ad-sub-bloque">' + fila("Banco", a.banco) + fila("Número", a.numero) + fila("Tipo", (a.tipo || "") + " · " + (a.moneda || "")) + (esAdmin() ? fila("CCI", a.cci) : "") + fila("Titular", a.titular) + "</dl>"; }).join("")
+            (c.cuentas.length ? c.cuentas.map(function (a) { return '<dl class="ad-filas ad-sub-bloque">' + fila("Banco", a.banco) + fila("Número", a.numero) + fila("Tipo", (a.tipo || "") + " · " + (a.moneda || "")) + (puede("ver_cuentas") ? fila("CCI", a.cci) : "") + fila("Titular", a.titular) + "</dl>"; }).join("")
                               : '<p class="ad-sub">Todavía no registró ninguna cuenta.</p>') +
           "</section>" +
           '<section class="ad-card"><div class="ad-card-tit"><div><h3>Operaciones</h3><p>' + plural(c.ops.length, "operación", "operaciones") + " · toca una para ver el detalle</p></div></div>" +
@@ -1398,9 +1439,9 @@
           "</section>" +
         "</div><div>" +
           (avisos.length ? '<section class="ad-card"><div class="ad-card-tit"><div><h3>Alertas</h3></div></div><ul class="ad-avisos">' + avisos.map(function (a) { return '<li class="' + a[0] + '">' + esc(a[1]) + "</li>"; }).join("") + "</ul></section>" : "") +
-          '<section class="ad-card"><div class="ad-card-tit"><div><h3>Notas internas</h3><p>' + (puedeRevisar() ? "Las ve todo el equipo. No se editan ni se borran." : "Escritas por el equipo") + "</p></div></div>" +
+          '<section class="ad-card"><div class="ad-card-tit"><div><h3>Notas internas</h3><p>' + (puede("notas") ? "Las ve todo el equipo. No se editan ni se borran." : "Escritas por el equipo") + "</p></div></div>" +
             (!hay.notas ? '<p class="ad-sub">Las notas se activan al ejecutar supabase-equipo-consulta.sql en Supabase.</p>'
-              : (puedeRevisar() ? '<div class="ad-nota-form"><label for="adNota" class="sr-only">Nueva nota</label><textarea id="adNota" rows="2" maxlength="2000" placeholder="Ej. Llamó hoy: prefiere que lo contacten por la tarde."></textarea><button class="btn btn-primary btn-sm" id="adGuardarNota">Guardar nota</button></div>' : "") +
+              : (puede("notas") ? '<div class="ad-nota-form"><label for="adNota" class="sr-only">Nueva nota</label><textarea id="adNota" rows="2" maxlength="2000" placeholder="Ej. Llamó hoy: prefiere que lo contacten por la tarde."></textarea><button class="btn btn-primary btn-sm" id="adGuardarNota">Guardar nota</button></div>' : "") +
                 (c.notas.length ? '<ul class="ad-notas">' + c.notas.map(function (n) { return "<li><p>" + esc(n.texto) + '</p><span class="ad-sub">' + esc(n.autor_email || "Equipo") + " · " + esc(fechaHora(n.creado_en)) + "</span></li>"; }).join("") + "</ul>" : '<p class="ad-sub" style="margin-top:10px">Sin notas todavía.</p>')) +
           "</section>" +
           '<section class="ad-card"><div class="ad-card-tit"><div><h3>Línea de tiempo</h3><p>Todo lo que pasó con este cliente</p></div></div><ul class="ad-linea">' +
@@ -1440,14 +1481,14 @@
     cont.innerHTML =
       '<div class="ad-barra"><div class="ad-buscador">' + ICO.buscar + '<input id="adBuscarOps" type="search" aria-label="Buscar operaciones" placeholder="Buscar por código, cliente, DNI o tarjeta" value="' + esc(ops.q) + '"></div>' +
         '<div class="ad-filtros">' + filtros.map(function (x) { return '<button class="ad-filtro' + (ops.filtro === x[0] ? " on" : "") + '" data-fo="' + x[0] + '">' + x[1] + '<span class="n">' + x[2] + "</span></button>"; }).join("") + "</div>" +
-        (esAdmin() ? '<button class="ad-boton-sec ad-excel" id="adExpOps">' + ICO.excel + "<span>Excel</span></button>" : "") + "</div>" +
+        (puede("exportar") ? '<button class="ad-boton-sec ad-excel" id="adExpOps">' + ICO.excel + "<span>Excel</span></button>" : "") + "</div>" +
       (lista.length
-        ? '<div class="ad-tabla-wrap"><table class="ad-tabla cards"><thead><tr>' + th("Código", "codigo", ops) + th("Cliente") + th("Monto", "monto", ops, "dinero") + th("Comisión", null, null, "dinero") + th("Recibe", null, null, "dinero") + th("Estado") + th("Fecha", "fecha", ops) + (esAdmin() ? th("") : "") + "</tr></thead><tbody>" +
+        ? '<div class="ad-tabla-wrap"><table class="ad-tabla cards"><thead><tr>' + th("Código", "codigo", ops) + th("Cliente") + th("Monto", "monto", ops, "dinero") + th("Comisión", null, null, "dinero") + th("Recibe", null, null, "dinero") + th("Estado") + th("Fecha", "fecha", ops) + (puede("pagar") ? th("") : "") + "</tr></thead><tbody>" +
             vis.map(function (o, i) {
               return '<tr class="fila-link" tabindex="0" data-k="' + i + '"><td data-label="Código"><b>' + esc(o.codigo || "") + '</b></td><td data-label="Cliente">' + esc(o.nombre || "") + '<span class="ad-sub">' + esc(o.documento || "") + "</span></td>" +
                 '<td class="dinero" data-label="Monto">' + dinero(o.monto) + '</td><td class="dinero" data-label="Comisión">' + dinero(o.comision) + '</td><td class="dinero" data-label="Recibe"><b>' + dinero(o.neto) + "</b></td>" +
                 '<td data-label="Estado">' + chip(o.estado) + '</td><td class="fecha" data-label="Fecha">' + esc(fecha(o.creado_en)) + "</td>" +
-                (esAdmin() ? '<td data-label="">' + (pendiente(o) ? '<button class="btn btn-primary btn-sm" data-pagar="' + i + '">Depositar</button>' : '<span class="ad-sub">Ver ›</span>') + "</td>" : "") + "</tr>";
+                (puede("pagar") ? '<td data-label="">' + (pendiente(o) ? '<button class="btn btn-primary btn-sm" data-pagar="' + i + '">Depositar</button>' : '<span class="ad-sub">Ver ›</span>') + "</td>" : "") + "</tr>";
             }).join("") + "</tbody></table></div>" + paginador(lista.length, ops, "ops", ["operación", "operaciones"])
         : '<div class="ad-vacio"><h3>Sin operaciones</h3><p>Prueba con otro periodo, otro código o quita los filtros.</p></div>');
     enlazarBuscador("adBuscarOps", function (v) { ops.q = v; ops.pag = 1; });
@@ -1458,40 +1499,92 @@
     cont.querySelectorAll("[data-pagar]").forEach(function (b) { b.addEventListener("click", function () { abrirOperacion(vis[+b.dataset.pagar]); }); });
   }
 
-  /* ---------- Reportes: tabla por periodo + descargas (sin repetir el dashboard) ---------- */
+  /* ---------- Reportes: indicadores, evolución, desgloses y descargas ---------- */
   function vistaReportes(cont) {
-    var l = limitesEfectivos(rep.rango), g = granularidad(rep.agrupar, l[0], l[1]);
+    var l = limitesEfectivos(rep.rango), g = granularidad(rep.agrupar, l[0], l[1]), conAnt = rep.rango.clave !== "todo";
+    var la = [new Date(l[0].getTime() - (l[1] - l[0])), l[0]];
     var enR = datos.ops.filter(function (o) { return enLimites(o.creado_en, l); });
-    var cubos = agrupar(enR, g.gran, l[0], l[1]).filter(function (c) { return c.n; });
-    var comp = enR.filter(completada), cc = enR.filter(cancelada), pp = enR.filter(pendiente);
+    var enA = conAnt ? datos.ops.filter(function (o) { return enLimites(o.creado_en, la); }) : [];
+    var todosCubos = agrupar(enR, g.gran, l[0], l[1]), cubos = todosCubos.filter(function (c) { return c.n; });
+    var comp = enR.filter(completada), cc = enR.filter(cancelada), pp = enR.filter(pendiente), compA = enA.filter(completada);
     var nuevos = datos.clientes.filter(function (c) { return enLimites(c.perfil.creado_en, l); });
     var nomG = { dia: "día", semana: "semana", mes: "mes" }[g.gran];
+    var conv = enR.length ? Math.round((comp.length / enR.length) * 100) : 0, convA = enA.length ? Math.round((compA.length / enA.length) * 100) : 0;
+    var ticket = comp.length ? sumar(comp, "monto") / comp.length : 0, ticketA = compA.length ? sumar(compA, "monto") / compA.length : 0;
+    var vs = conAnt ? " vs. periodo anterior" : " desde el inicio";
+    function d(a, b) { return conAnt ? delta(a, b) : ""; }
+
+    /* desgloses */
+    function porCampo(lista, campo, vacio) {
+      var m = {};
+      lista.forEach(function (o) { var k = o[campo] || vacio; m[k] = m[k] || { nombre: k, v: 0, n: 0 }; m[k].v += Number(o.monto || 0); m[k].n++; });
+      return Object.keys(m).map(function (k) { return m[k]; }).sort(function (a, b) { return b.v - a.v; });
+    }
+    var bancos = porCampo(comp, "banco_tarjeta", "Sin banco").slice(0, 6);
+    var tipos = porCampo(comp.map(function (o) { return { monto: o.monto, t: o.tipo === "autopago" ? "Autopago de tarjeta" : "Efectivización" }; }), "t", "Efectivización");
+    var destino = porCampo(comp, "banco_cuenta", "Sin banco").slice(0, 6);
+    function lista(items) {
+      return items.length ? barrasH(items.map(function (x) { return { nombre: x.nombre, v: x.v, texto: dinero(x.v), extra: plural(x.n, "op.", "ops.") }; }))
+                          : '<div class="ad-grafico-vacio" style="min-height:120px">Sin operaciones completadas en este periodo.</div>';
+    }
+
     cont.innerHTML =
-      '<section class="ad-card"><div class="ad-card-tit"><div><h3>Resumen por ' + nomG + "</h3><p>" + esc(nombreRango(rep.rango)) + " · por fecha de la operación</p></div>" +
-        '<div class="der">' + seg("adRepGran", [["dia", "Días"], ["semana", "Semanas"], ["mes", "Meses"]], g.gran) +
-          (esAdmin() ? '<button class="ad-boton-sec ad-excel" id="adExpResumen">' + ICO.excel + "<span>Descargar tabla</span></button>" : "") + "</div></div>" +
-        (g.nota ? '<p class="ad-nota-graf" style="margin:-6px 0 12px">' + esc(g.nota) + "</p>" : "") +
-        '<div class="ad-tabla-wrap plano"><table class="ad-tabla cards"><thead><tr><th>Periodo</th><th class="centro">Solicitudes</th><th class="centro">Completadas</th><th class="centro">Pendientes</th><th class="centro">Canceladas</th><th class="dinero">Efectivizado</th><th class="dinero">Comisión</th><th class="dinero">Depositado</th></tr></thead><tbody>' +
+      '<div class="ad-kpis ad-kpis-6">' +
+        kpi(ICO.doc, "Solicitudes", String(enR.length), d(enR.length, enA.length) + esc(vs)) +
+        kpi(ICO.check, "Tasa de conversión", conv + "%", d(conv, convA) + esc(plural(comp.length, "completada", "completadas"))) +
+        kpi(ICO.soles, "Efectivizado", dinero(sumar(comp, "monto")), d(sumar(comp, "monto"), sumar(compA, "monto")) + esc(vs)) +
+        kpi(ICO.estrella, "Comisión", dinero(sumar(comp, "comision")), d(sumar(comp, "comision"), sumar(compA, "comision")) + esc(vs), "oscuro") +
+        kpi(ICO.deposito, "Depositado a clientes", dinero(sumar(comp, "neto")), esc(plural(pp.length, "por pagar", "por pagar") + " · " + dinero(sumar(pp, "neto")))) +
+        kpi(ICO.persona, "Ticket promedio", dinero(ticket), d(ticket, ticketA) + esc(plural(nuevos.length, "cliente nuevo", "clientes nuevos"))) +
+      "</div>" +
+      '<div class="ad-grid ad-g-2-1 ad-espacio-abajo">' +
+        '<section class="ad-card"><div class="ad-card-tit"><div><h3>Evolución por ' + nomG + "</h3><p>" + esc(nombreRango(rep.rango)) + " · operaciones completadas</p></div>" +
+          '<div class="der">' + seg("adRepMet", [["monto", "Monto"], ["comision", "Comisión"], ["ops", "Operaciones"]], rep.metrica) +
+            seg("adRepGran", [["dia", "Días"], ["semana", "Semanas"], ["mes", "Meses"]], g.gran) + "</div></div>" +
+          '<div class="ad-grafico" id="adGrafRep"></div>' + (g.nota ? '<p class="ad-nota-graf">' + esc(g.nota) + "</p>" : "") + "</section>" +
+        '<section class="ad-card"><div class="ad-card-tit"><div><h3>Estado de las solicitudes</h3><p>Del periodo elegido</p></div></div>' +
+          dona([{ nombre: "Completadas", n: comp.length, color: "#22c55e" }, { nombre: "Por pagar", n: pp.length, color: "#f59e0b" }, { nombre: "Canceladas", n: cc.length, color: "#ef4444" }]) + "</section>" +
+      "</div>" +
+      '<div class="ad-grid ad-g-3 ad-espacio-abajo">' +
+        '<section class="ad-card"><div class="ad-card-tit"><div><h3>Por banco de la tarjeta</h3><p>Monto efectivizado</p></div></div>' + lista(bancos) + "</section>" +
+        '<section class="ad-card"><div class="ad-card-tit"><div><h3>Por banco de destino</h3><p>Dónde recibieron el dinero</p></div></div>' + lista(destino) + "</section>" +
+        '<section class="ad-card"><div class="ad-card-tit"><div><h3>Por tipo de operación</h3><p>Efectivización o autopago</p></div></div>' + lista(tipos) + "</section>" +
+      "</div>" +
+      '<section class="ad-card ad-espacio-abajo"><div class="ad-card-tit"><div><h3>Detalle por ' + nomG + "</h3><p>" + esc(nombreRango(rep.rango)) + " · por fecha de la solicitud</p></div>" +
+          (puede("exportar") ? '<div class="der"><button class="ad-boton-sec ad-excel" id="adExpResumen">' + ICO.excel + "<span>Descargar tabla</span></button></div>" : "") + "</div>" +
+        '<div class="ad-tabla-wrap plano"><table class="ad-tabla cards ad-tabla-rep"><thead><tr><th>Periodo</th><th class="centro">Solicitudes</th><th class="centro">Completadas</th><th class="centro">Conversión</th><th class="centro">Por pagar</th><th class="centro">Canceladas</th><th class="dinero">Efectivizado</th><th class="dinero">Comisión</th><th class="dinero">Depositado</th></tr></thead><tbody>' +
           cubos.slice().reverse().map(function (c) {
-            return '<tr><td data-label="Periodo"><b>' + esc(etiquetaCubo(c, g.gran, true)) + '</b></td><td class="centro" data-label="Solicitudes">' + c.n + '</td><td class="centro" data-label="Completadas">' + c.comp + '</td><td class="centro" data-label="Pendientes">' + c.pend +
-              '</td><td class="centro" data-label="Canceladas">' + c.canc + '</td><td class="dinero" data-label="Efectivizado"><b>' + dinero(c.monto) + '</b></td><td class="dinero" data-label="Comisión">' + dinero(c.comision) + '</td><td class="dinero" data-label="Depositado">' + dinero(c.neto) + "</td></tr>";
+            return '<tr><td data-label="Periodo"><b>' + esc(etiquetaCubo(c, g.gran, true)) + '</b></td><td class="centro" data-label="Solicitudes">' + c.n + '</td><td class="centro" data-label="Completadas">' + c.comp +
+              '</td><td class="centro" data-label="Conversión">' + (c.n ? Math.round((c.comp / c.n) * 100) : 0) + '%</td><td class="centro" data-label="Por pagar">' + c.pend + '</td><td class="centro" data-label="Canceladas">' + c.canc +
+              '</td><td class="dinero" data-label="Efectivizado"><b>' + dinero(c.monto) + '</b></td><td class="dinero" data-label="Comisión">' + dinero(c.comision) + '</td><td class="dinero" data-label="Depositado">' + dinero(c.neto) + "</td></tr>";
           }).join("") +
-        '</tbody><tfoot><tr><td data-label="">Total del periodo</td><td class="centro" data-label="Solicitudes">' + enR.length + '</td><td class="centro" data-label="Completadas">' + comp.length + '</td><td class="centro" data-label="Pendientes">' + pp.length +
-          '</td><td class="centro" data-label="Canceladas">' + cc.length + '</td><td class="dinero" data-label="Efectivizado">' + dinero(sumar(comp, "monto")) + '</td><td class="dinero" data-label="Comisión">' + dinero(sumar(comp, "comision")) + '</td><td class="dinero" data-label="Depositado">' + dinero(sumar(comp, "neto")) + "</td></tr></tfoot></table></div>" +
+        '</tbody><tfoot><tr><td data-label="">Total del periodo</td><td class="centro" data-label="Solicitudes">' + enR.length + '</td><td class="centro" data-label="Completadas">' + comp.length +
+          '</td><td class="centro" data-label="Conversión">' + conv + '%</td><td class="centro" data-label="Por pagar">' + pp.length + '</td><td class="centro" data-label="Canceladas">' + cc.length +
+          '</td><td class="dinero" data-label="Efectivizado">' + dinero(sumar(comp, "monto")) + '</td><td class="dinero" data-label="Comisión">' + dinero(sumar(comp, "comision")) + '</td><td class="dinero" data-label="Depositado">' + dinero(sumar(comp, "neto")) + "</td></tr></tfoot></table></div>" +
         (enR.length ? "" : '<p class="ad-sub" style="margin-top:12px">No hay operaciones en este periodo.</p>') + "</section>" +
       '<section class="ad-card"><div class="ad-card-tit"><div><h3>Descargas para Excel</h3><p>Del periodo elegido: ' + esc(nombreRango(rep.rango)) + "</p></div></div>" +
-        (esAdmin()
-          ? '<div class="ad-filtros"><button class="ad-boton-sec ad-excel" id="adExpRepOps">' + ICO.excel + "<span>Operaciones (" + enR.length + ")</span></button>" +
-            '<button class="ad-boton-sec ad-excel" id="adExpRepCli">' + ICO.excel + "<span>Clientes nuevos (" + nuevos.length + ")</span></button></div>"
-          : '<p class="ad-sub">Las descargas son solo para el administrador.</p>') + "</section>";
+        (puede("exportar")
+          ? '<div class="ad-descargas">' +
+              '<button class="ad-descarga" id="adExpRepOps">' + ICO.excel + "<span><b>Operaciones (" + enR.length + ")</b><small>Código, cliente, tarjeta, cuenta, montos y estado</small></span></button>" +
+              '<button class="ad-descarga" id="adExpRepCli">' + ICO.excel + "<span><b>Clientes nuevos (" + nuevos.length + ")</b><small>Datos, identidad, tarjetas y cuentas</small></span></button>" +
+              '<button class="ad-descarga" id="adExpRepRes">' + ICO.excel + "<span><b>Resumen por " + nomG + "</b><small>La tabla de arriba, lista para Excel</small></span></button>" +
+            "</div>"
+          : '<p class="ad-sub">Tu puesto no descarga datos.</p>') + "</section>";
+
+    graficos = [["adGrafRep", todosCubos, g.gran, rep.metrica]];
+    dibujarGrafico("adGrafRep", todosCubos, g.gran, rep.metrica);
+    enlazarSeg("adRepMet", function (v) { rep.metrica = v; render(); });
     enlazarSeg("adRepGran", function (v) { rep.agrupar = v; render(); });
     var suf = sufijoRango(rep.rango);
-    if ($("adExpResumen")) $("adExpResumen").addEventListener("click", function () {
+    function bajarResumen() {
       descargarCSV("resumen-por-" + g.gran + "-" + suf, cubos.map(function (c) {
-        return { "Periodo": etiquetaCubo(c, g.gran, true), "Desde": isoLocal(c.desde), "Hasta": isoLocal(sumarDias(c.hasta, -1)), "Solicitudes": c.n, "Completadas": c.comp, "Pendientes": c.pend, "Canceladas": c.canc,
+        return { "Periodo": etiquetaCubo(c, g.gran, true), "Desde": isoLocal(c.desde), "Hasta": isoLocal(sumarDias(c.hasta, -1)), "Solicitudes": c.n, "Completadas": c.comp,
+                 "Conversion %": c.n ? Math.round((c.comp / c.n) * 100) : 0, "Por pagar": c.pend, "Canceladas": c.canc,
                  "Efectivizado": Math.round(c.monto * 100) / 100, "Comision": Math.round(c.comision * 100) / 100, "Depositado a clientes": Math.round(c.neto * 100) / 100 };
       }));
-    });
+    }
+    if ($("adExpResumen")) $("adExpResumen").addEventListener("click", bajarResumen);
+    if ($("adExpRepRes")) $("adExpRepRes").addEventListener("click", bajarResumen);
     if ($("adExpRepOps")) $("adExpRepOps").addEventListener("click", function () { descargarCSV("operaciones-" + suf, filasOperaciones(enR)); });
     if ($("adExpRepCli")) $("adExpRepCli").addEventListener("click", function () { descargarCSV("clientes-nuevos-" + suf, filasClientes(nuevos)); });
   }
@@ -1594,21 +1687,7 @@
     if (!eqReloj) eqReloj = setInterval(refrescarEquipo, 30000);
     var conEstado = eq.conEstado;
     var cuantos = function (r) { return eq.lista.filter(function (t) { return rolDe(t) === r; }).length; };
-    function tarjetaRol(titulo, extra, texto, puntos) {
-      return '<div class="ad-rol"><h4>' + titulo + " " + extra + "</h4><p>" + texto + "</p><ul>" +
-        puntos.map(function (p) { return '<li class="' + p[0] + '">' + p[1] + "</li>"; }).join("") + "</ul></div>";
-    }
-    var roles =
-      '<section class="ad-card"><div class="ad-card-tit"><div><h3>Tipos de acceso</h3><p>Lo que cada persona puede hacer. Lo controla el servidor, no solo la pantalla.</p></div></div><div class="ad-roles cuatro">' +
-        tarjetaRol("Administrador", '<span class="ad-tu">Tú</span>', "Control total del negocio.",
-          [["si", "Ve todo: fotos y datos completos"], ["si", "Aprueba o rechaza documentos y tarjetas"], ["si", "Marca depósitos y cancela operaciones"], ["si", "Descarga reportes a Excel"], ["si", "Administra al equipo, ve la auditoría y elimina clientes"]]) +
-        tarjetaRol("Verificador", '<span class="ad-cuenta-rol">' + plural(cuantos("verificador"), "persona", "personas") + "</span>", "Para atender clientes y revisar documentos.",
-          [["si", "Aprueba o rechaza identidades y tarjetas"], ["si", "Ve fotos, celulares y correos para contactar"], ["si", "Escribe notas y atiende reclamos"], ["no", "No marca depósitos ni cancela operaciones"], ["no", "No descarga datos ni maneja al equipo"]]) +
-        tarjetaRol("Soporte", '<span class="ad-cuenta-rol">' + plural(cuantos("soporte"), "persona", "personas") + "</span>", "Para revisar casos sin aprobar.",
-          [["si", "Ve clientes, operaciones, reportes y notas"], ["si", "Ve las fotos del DNI, la selfie y las tarjetas"], ["no", "No ve cuentas, celulares ni correos completos"], ["no", "No aprueba, no cambia, no borra"], ["no", "No descarga datos ni ve la auditoría"]]) +
-        tarjetaRol("Consulta", '<span class="ad-cuenta-rol">' + plural(cuantos("consulta"), "persona", "personas") + "</span>", "Para atender clientes sin riesgo.",
-          [["si", "Ve clientes, operaciones, reportes y notas"], ["no", "No ve fotos del DNI, la selfie ni las tarjetas"], ["no", "No ve cuentas, celulares ni correos completos"], ["no", "No aprueba, no cambia, no borra"], ["no", "No descarga datos ni ve la auditoría"]]) +
-      "</div></section>";
+    var roles = matrizPuestosHTML(cuantos);
 
     var yoPuesto = perfil.puesto && perfil.puesto.trim().toLowerCase() !== "administrador" ? perfil.puesto : "";
     var filaYo = '<li class="ad-eq-fila">' +
@@ -1693,11 +1772,40 @@
     });
   }
 
-  /* ---------- Auditoría (solo administrador) ---------- */
+  /* ---------- Matriz de puestos y permisos (solo la ve el administrador) ---------- */
+  var FILAS_PERMISOS = [
+    ["Ver clientes, operaciones y reportes", null],
+    ["Ver fotos del DNI, la selfie y las tarjetas", "ver_fotos"],
+    ["Ver celular y correo para contactar", "ver_contacto"],
+    ["Ver números de cuenta y CCI completos", "ver_cuentas"],
+    ["Aprobar o rechazar identidades y tarjetas", "revisar"],
+    ["Marcar depósitos y cancelar operaciones", "pagar"],
+    ["Escribir notas internas", "notas"],
+    ["Ver reclamos", "ver_reclamos"],
+    ["Marcar reclamos como atendidos", "gestionar_reclamos"],
+    ["Ver la auditoría", "auditoria"],
+    ["Descargar a Excel", "exportar"],
+    ["Manejar al equipo y eliminar clientes", "solo_admin"]
+  ];
+  function matrizPuestosHTML(cuantos) {
+    var cols = ["admin", "supervisor", "verificador", "tesoreria", "soporte", "cumplimiento", "consulta"];
+    function tiene(r, x) { return r === "admin" || (x && x !== "solo_admin" && PERMISOS[r].indexOf(x) >= 0) || x === null; }
+    return '<section class="ad-card"><div class="ad-card-tit"><div><h3>Puestos y permisos</h3><p>Cada puesto tiene solo lo que su función necesita. Lo controla el servidor, no solo la pantalla.</p></div></div>' +
+      '<div class="ad-tabla-wrap plano"><table class="ad-tabla ad-matriz"><thead><tr><th>Permiso</th>' +
+        cols.map(function (r) { return '<th class="centro"><span class="ad-acceso ' + r + '">' + esc(NOMBRE_ROL[r]) + '</span><small>' + (r === "admin" ? "Tú" : plural(cuantos(r), "persona", "personas")) + "</small></th>"; }).join("") +
+      "</tr></thead><tbody>" +
+        FILAS_PERMISOS.map(function (f) {
+          return "<tr><td>" + esc(f[0]) + "</td>" + cols.map(function (r) { var si = tiene(r, f[1]); return '<td class="centro"><span class="ad-si-no ' + (si ? "si" : "no") + '" aria-label="' + (si ? "Sí" : "No") + '">' + (si ? "✓" : "–") + "</span></td>"; }).join("") + "</tr>";
+        }).join("") +
+      "</tbody></table></div>" +
+      '<div class="ad-puestos">' + cols.slice(1).map(function (r) { return '<p><b>' + esc(NOMBRE_ROL[r]) + ":</b> " + esc(DESC_ROL[r]) + "</p>"; }).join("") + "</div></section>";
+  }
+
+  /* ---------- Auditoría ---------- */
   function textoAccion(h) {
     var d = h.detalle || {};
     if (h.accion === "ingreso_panel") return "entró al panel";
-    if (h.accion === "equipo_alta") return "dio acceso de " + (d.rol === "soporte" ? "soporte" : "consulta") + " a " + (d.nombre || d.email || "una persona");
+    if (h.accion === "equipo_alta") return "dio acceso de " + (NOMBRE_ROL[d.rol] || d.rol || "equipo") + " a " + (d.nombre || d.email || "una persona");
     if (h.accion === "equipo_baja") return "quitó el acceso a " + (d.nombre || "una persona");
     if (h.accion === "reclamo_atendido") return "marcó como atendido el reclamo " + (d.codigo || "");
     if (h.accion === "reclamo_reabierto") return "reabrió el reclamo " + (d.codigo || "");
@@ -1721,9 +1829,9 @@
     return partes.length ? " · " + partes.join(" · ") : "";
   }
   function vistaAuditoria(cont) {
-    if (!esAdmin()) { irA("inicio"); return; }
+    if (!puede("auditoria")) { irA("inicio"); return; }
     if (!hay.historial) { cont.innerHTML = '<div class="ad-vacio"><h3>La auditoría aún no está activa</h3><p>Ejecuta <b>supabase-equipo-consulta.sql</b> en Supabase. Desde ese momento cada aprobación, rechazo, depósito, cancelación e ingreso queda registrado.</p></div>'; return; }
-    if (eq.lista === null) { cargarEquipo().then(render); }
+    if (eq.lista === null && esAdmin()) { cargarEquipo().then(render); }
     var personas = {};
     personas[perfil.email] = { nombre: perfil.nombre, avatar: perfil.avatar };
     (eq.lista || []).forEach(function (t) { personas[t.email] = { nombre: t.nombre, avatar: t.avatar }; });
@@ -1756,7 +1864,7 @@
     var it = [], porPagar = datos.ops.filter(pendiente), abiertos = reclamosAbiertos();
     var urgentes = abiertos.filter(function (r) { return plazoReclamo(r)[0] !== "info"; }).length;
     it.push(["pendientes", ICO.doc, "Por revisar", datos.pendientes.length, datos.pendientes.length ? "identidades y tarjetas esperan" : "todo al día"]);
-    if (esAdmin()) it.push(["ops", ICO.deposito, "Por pagar", porPagar.length, porPagar.length ? dinero(sumar(porPagar, "neto")) + " por depositar" : "nada pendiente"]);
+    if (puede("pagar")) it.push(["ops", ICO.deposito, "Por pagar", porPagar.length, porPagar.length ? dinero(sumar(porPagar, "neto")) + " por depositar" : "nada pendiente"]);
     if (hay.reclamos) it.push(["reclamos", ICO.libro, "Reclamos abiertos", abiertos.length, abiertos.length ? (urgentes ? plural(urgentes, "vence pronto o venció", "vencen pronto o vencieron") : "dentro del plazo") : "ninguno pendiente"]);
     if (hay.atencion) {
       var mios = Object.keys(datos.atencion).filter(function (k) { return esMio(atiende(k)); }).length;
@@ -1792,7 +1900,7 @@
   }
   function reclamosAbiertos() { return (datos.reclamos || []).filter(function (r) { return !r.atendido_en; }); }
   function vistaReclamos(cont) {
-    if (!puedeRevisar()) { irA("inicio"); return; }
+    if (!puede("ver_reclamos")) { irA("inicio"); return; }
     if (!hay.reclamos) { cont.innerHTML = '<div class="ad-vacio"><h3>Los reclamos aún no están en el panel</h3><p>Ejecuta <b>supabase-equipo-verificador.sql</b> en Supabase y recarga la página (F5).</p></div>'; return; }
     var todos = datos.reclamos, abiertos = reclamosAbiertos();
     var lista = todos.filter(function (r) { return recl.filtro === "todos" || (recl.filtro === "pendientes" ? !r.atendido_en : !!r.atendido_en); });
@@ -1830,7 +1938,7 @@
           '<p class="ad-bloque-tit">Detalle y pedido</p><div class="ad-texto-largo"><b>Detalle</b><p>' + esc(r.detalle || "—") + "</p><b>Pedido</b><p>" + esc(r.pedido || "—") + "</p></div>" +
           '<p class="ad-bloque-tit">Fechas</p><dl class="ad-filas">' + fila("Registrado", fechaHora(r.creado_en)) + fila("Atendido", r.atendido_en ? fechaHora(r.atendido_en) + (r.atendido_por ? " · " + r.atendido_por : "") : "") + "</dl>" +
         "</div><footer>" +
-          (r.atendido_en ? '<button class="btn btn-outline-dark btn-sm" id="adReclReabrir">Reabrir</button>' : '<button class="btn btn-primary btn-sm" id="adReclOk">Marcar como atendido</button>') +
+          (!puede("gestionar_reclamos") ? '<span class="ad-sub">Tu puesto puede ver los reclamos, pero no cambiarlos.</span>' : r.atendido_en ? '<button class="btn btn-outline-dark btn-sm" id="adReclReabrir">Reabrir</button>' : '<button class="btn btn-primary btn-sm" id="adReclOk">Marcar como atendido</button>') +
         "</footer></aside>";
     document.body.appendChild(bg);
     bg.addEventListener("click", function (e) { if (e.target === bg) cerrarDrawer(); });
@@ -1844,7 +1952,7 @@
       await api("/rest/v1/rpc/reclamo_marcar", { method: "POST", body: JSON.stringify({ p_id: r.id, p_atendido: atendido }) });
       IC.toast(atendido ? "Reclamo marcado como atendido." : "Reclamo reabierto.", "ok");
       cerrarDrawer(); await cargar(); render();
-    }, btn, true);
+    }, btn, "gestionar_reclamos");
   }
 
   /* ======================= despachador ======================= */
@@ -1894,19 +2002,20 @@
     var consulta = esConsulta();
     $("adRolTag").textContent = esAdmin() ? "Administración" : NOMBRE_ROL[rol];
     $("adPillRol").classList.toggle("hidden", !consulta);
-    $("adPillRol").textContent = esVerificador() ? "Verificador" : "Solo lectura";
-    document.querySelectorAll(".ad-solo-revisa").forEach(function (x) { x.classList.toggle("hidden", !puedeRevisar()); });
-    $("adPillRol").title = esVerificador()
-      ? "Acceso Verificador: apruebas y rechazas identidades y tarjetas, ves fotos y datos de contacto, escribes notas y atiendes reclamos. No marcas depósitos ni descargas datos."
-      : verFotos()
-      ? "Acceso Soporte: ves clientes, operaciones y las fotos del DNI, la selfie y las tarjetas, pero no puedes aprobar, cambiar ni descargar datos. Cuentas, celulares y correos se muestran ocultos."
-      : "Acceso Consulta: ves clientes y operaciones, pero no puedes aprobar, cambiar ni descargar datos. Las fotos y lo sensible se muestran ocultos.";
+    $("adPillRol").textContent = NOMBRE_ROL[rol] || "Equipo";
+    document.querySelectorAll(".ad-solo-revisa").forEach(function (x) { x.classList.toggle("hidden", !puede("ver_reclamos")); });
+    $("adPillRol").title = esAdmin() ? "" : (NOMBRE_ROL[rol] || "") + ": " + (DESC_ROL[rol] || "");
     document.querySelectorAll(".ad-solo-admin").forEach(function (x) { x.classList.toggle("hidden", !esAdmin()); });
+    var bAud = document.querySelector('.ad-tab[data-v="auditoria"]'), gAdm = document.querySelector(".ad-nav-grupo.ad-solo-admin");
+    if (bAud) bAud.classList.toggle("hidden", !puede("auditoria"));
+    if (gAdm) gAdm.classList.toggle("hidden", !(esAdmin() || puede("auditoria")));
     var cl = CFG.claims || {};
     $("adPie").textContent = "Impulsa Crédito · " + [cl.company, cl.ruc ? "RUC " + cl.ruc : ""].filter(Boolean).join(" · ") + " · Uso interno";
   }
   async function entrarConSesion() {
     rol = await obtenerRol();
+    permisos = PERMISOS[rol] || [];
+    if (rol && !esAdmin()) { try { var mp = await api("/rest/v1/rpc/mi_permisos", { method: "POST", body: "{}" }); if (Array.isArray(mp)) permisos = mp; } catch (e) {} }
     if (!rol) {
       $("adLoginError").textContent = "Esta cuenta no tiene acceso al panel.";
       $("adLoginError").classList.remove("hidden");
