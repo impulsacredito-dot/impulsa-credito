@@ -1194,8 +1194,14 @@
     var top = Object.keys(porCliente).map(function (k) { return porCliente[k]; }).sort(function (a, b) { return b.monto - a.monto; }).slice(0, 5);
 
     /* lo que requiere atención (ahora mismo, no depende del periodo) */
-    var items = datos.pendientes.map(function (p) { return { f: p.fila.creado_en, tipo: "rev", p: p, t: (p.clase === "identidad" ? "Revisar identidad · " : "Revisar tarjeta · ") + nombre(p.cliente) }; })
-      .concat(datos.ops.filter(pendiente).map(function (o) { return { f: o.creado_en, tipo: "pago", o: o, t: "Depositar " + (o.codigo || "") + " · " + (o.nombre || ""), m: dinero(o.neto) }; }))
+    var items = datos.pendientes.map(function (p) {
+        var esId = p.clase === "identidad";
+        return { f: p.fila.creado_en, tipo: "rev", p: p, quien: nombre(p.cliente), accion: esId ? "Revisar identidad" : "Revisar tarjeta",
+                 det: esId ? "DNI y selfie" : [p.fila.banco, p.fila.ultimos4 ? "····" + p.fila.ultimos4 : ""].filter(Boolean).join(" ") };
+      })
+      .concat(datos.ops.filter(pendiente).map(function (o) {
+        return { f: o.creado_en, tipo: "pago", o: o, quien: o.nombre || "Cliente", accion: "Depositar", det: o.codigo || "", m: dinero(o.neto) };
+      }))
       .sort(function (a, b) { return new Date(a.f) - new Date(b.f); });
 
     cont.innerHTML =
@@ -1205,15 +1211,19 @@
         kpi(ICO.check, "Operaciones completadas", String(comp.length), (conAnterior ? delta(comp.length, compA.length) : "") + "ticket promedio " + esc(dinero(ticket))) +
         kpi(ICO.persona, "Clientes nuevos", String(nuevos.length), (conAnterior ? delta(nuevos.length, nuevosA) : "") + esc(vs)) +
       "</div>" +
-      '<div class="ad-grid ad-g-2-1 ad-espacio-abajo">' +
+      '<div class="ad-grid ad-g-2-1 ad-g-dash ad-espacio-abajo">' +
         '<section class="ad-card"><div class="ad-card-tit"><div><h3>' + { monto: "Monto efectivizado", comision: "Comisiones ganadas", ops: "Operaciones completadas" }[dash.metrica] + "</h3><p>" + esc(nombreRango(dash.rango)) + " · por " + { dia: "día", semana: "semana", mes: "mes" }[g.gran] + "</p></div>" +
           '<div class="der">' + seg("adDashMet", [["monto", "Monto"], ["comision", "Comisión"], ["ops", "Operaciones"]], dash.metrica) +
           seg("adDashGran", [["dia", "Días"], ["semana", "Semanas"], ["mes", "Meses"]], g.gran) + "</div></div>" +
           '<div class="ad-grafico" id="adGrafDash"></div>' + (g.nota ? '<p class="ad-nota-graf">' + esc(g.nota) + "</p>" : "") + "</section>" +
         '<section class="ad-card"><div class="ad-card-tit"><div><h3>Requiere atención</h3><p>' + (items.length ? plural(items.length, "pendiente", "pendientes") + " ahora · primero lo más antiguo" : "Nada pendiente ahora") + "</p></div></div>" +
           (items.length ? '<ul class="ad-lista">' + items.slice(0, 7).map(function (it, i) {
-            return '<li><button data-at="' + i + '"><span class="ic' + (it.tipo === "rev" ? " id" : "") + '">' + (it.tipo === "rev" ? ICO.doc : ICO.deposito) + '</span><span class="txt"><b>' + esc(it.t) + "</b><span>" + esc(hace(it.f)) + "</span></span>" +
-              (it.m ? '<span class="der">' + esc(it.m) + "</span>" : "") + ICO.chev + "</button></li>";
+            var tarde = (Date.now() - new Date(it.f)) / 36e5 > 24;
+            return '<li><button data-at="' + i + '" aria-label="' + esc(it.accion + ": " + it.quien) + '"><span class="ic' + (it.tipo === "rev" ? " id" : "") + '">' + (it.tipo === "rev" ? ICO.doc : ICO.deposito) + "</span>" +
+              '<span class="txt"><span class="fila1"><b class="nom">' + esc(it.quien) + "</b>" + (it.m ? '<b class="monto">' + esc(it.m) + "</b>" : "") + "</span>" +
+                '<span class="meta"><em class="accion ' + it.tipo + '">' + esc(it.accion) + "</em>" +
+                '<span class="det">' + (it.det ? esc(it.det) + " · " : "") + '<span class="cuando' + (tarde ? " tarde" : "") + '">' + esc(hace(it.f)) + "</span></span></span></span>" +
+              ICO.chev + "</button></li>";
           }).join("") + "</ul>" + (items.length > 7 ? '<p class="ad-sub" style="margin-top:8px">y ' + (items.length - 7) + " más</p>" : "")
           : '<div class="ad-todo-ok"><b>✓</b>Todo al día</div>') + "</section>" +
       "</div>" +
