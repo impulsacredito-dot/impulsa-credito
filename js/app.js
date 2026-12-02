@@ -805,7 +805,21 @@
             '<div><div class="field"><label>Monto a efectivizar (S/)</label><input id="amount" type="number" min="' + min + '" max="' + max + '" step="50" value="' + state.amount + '"><input type="range" class="range" id="range" min="' + min + '" max="' + max + '" step="50" value="' + state.amount + '"><span class="hint">Mínimo ' + IC.money(min) + " · Máximo " + IC.money(max) + '</span></div>' +
             '<div class="calc" id="calc"></div>' +
             '<div class="note blue mt-16">' + ic("info", 16) + "<div>" + esc(P.depositMessage || "") + "</div></div></div></div>" +
+            avisoVerificacion() +
             '<div class="wz-actions"><button class="btn btn-outline-dark" id="prev">← Atrás</button><span class="mid">Revisa el monto antes de confirmar</span><button class="btn btn-primary" id="next">Confirmar operación ›</button></div>';
+          /* sin identidad y tarjeta aprobadas no se puede confirmar: evita operaciones que luego no se pueden pagar */
+          function faltaVerificar() {
+            var t = cardById(state.cardId), f = [];
+            if (!user.identity || user.identity.status !== "verified") f.push(user.identity && user.identity.status === "review" ? "tu identidad está en revisión" : "falta verificar tu identidad");
+            if (!t || t.status !== "verified") f.push(t && t.status === "review" ? "tu tarjeta está en revisión" : "tu tarjeta aún no está verificada");
+            return f;
+          }
+          function avisoVerificacion() {
+            var f = faltaVerificar();
+            if (!f.length) return "";
+            return '<div class="note amber mt-16">' + ic("info", 18) + "<div><b>Aún no puedes confirmar:</b> " + esc(f.join(" y ")) + ". Revisamos de " + esc(P.verificationHours || "lunes a sábado") + " y te avisamos aquí apenas esté listo." +
+              (CFG.contact && CFG.contact.whatsapp ? ' <a class="text-green" target="_blank" rel="noopener" href="https://wa.me/' + esc(CFG.contact.whatsapp) + "?text=" + encodeURIComponent("Hola Impulsa Crédito, quiero saber cómo va la verificación de mi cuenta.") + '">Consultar por WhatsApp</a>' : "") + "</div></div>";
+          }
           function calc() {
             var a = Math.max(min, Math.min(max, Number(body.querySelector("#amount").value) || 0));
             state.amount = a;
@@ -820,6 +834,8 @@
           body.querySelector("#next").addEventListener("click", async function () {
             calc();
             if (!state.cardId || !state.accountId) { IC.toast("Selecciona una tarjeta y una cuenta.", "err"); return; }
+            var pendienteVerificar = faltaVerificar();
+            if (pendienteVerificar.length) { IC.toast("Aún no puedes confirmar: " + pendienteVerificar.join(" y ") + ".", "err"); return; }
             var btn = this;
 
             /* Aviso de posible repeticion: ya hay una operacion igual sin pagar.

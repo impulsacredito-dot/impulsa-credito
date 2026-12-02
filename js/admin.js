@@ -34,8 +34,8 @@
 
   var sesion = null, rol = null;
   var perfil = { nombre: "", puesto: "", avatar: null, disponible: false };
-  var datos = { pendientes: [], clientes: [], ops: [], docs: [], tarjetas: [], historial: [], porId: {} };
-  var hay = { notas: false, historial: false };
+  var datos = { pendientes: [], clientes: [], ops: [], docs: [], tarjetas: [], historial: [], porId: {}, atencion: {}, reclamos: [] };
+  var hay = { notas: false, historial: false, atencion: false, reclamos: false };
 
   /* estado de cada pantalla */
   var vista = "inicio";
@@ -47,6 +47,7 @@
   var fic = { id: null };
   var eq = { lista: null, error: null };
   var aud = { filtro: "todo", pag: 1, rango: { clave: "todo" } };
+  var recl = { filtro: "pendientes", pag: 1 };
 
   var cacheFotos = {}, ocupado = false, graficos = [];
   var recienCreadas = {};   // cuentas creadas en esta sesión (por si hay que reintentar)
@@ -54,11 +55,16 @@
 
   function $(id) { return document.getElementById(id); }
   function esc(s) { return window.IC ? IC.esc(s) : String(s == null ? "" : s); }
-  /* esConsulta: cualquier trabajador de solo lectura (Consulta o Soporte) */
-  function esConsulta() { return rol === "consulta" || rol === "soporte"; }
+  /* esConsulta: cualquier trabajador (Consulta, Soporte o Verificador): lee los datos
+     por consulta_datos() y no escribe directo en las tablas. El Verificador aprueba y
+     rechaza solo con la función verificar_decidir(), que revisa su rol en el servidor. */
+  function esConsulta() { return rol === "consulta" || rol === "soporte" || rol === "verificador"; }
   function esAdmin() { return rol === "admin"; }
-  function verFotos() { return rol === "admin" || rol === "soporte"; }
-  var NOMBRE_ROL = { admin: "Administrador", soporte: "Soporte", consulta: "Consulta", cliente: "Cliente", sistema: "Sistema" };
+  function esVerificador() { return rol === "verificador"; }
+  function puedeRevisar() { return esAdmin() || esVerificador(); }
+  function verFotos() { return rol === "admin" || rol === "soporte" || rol === "verificador"; }
+  function verContacto() { return esAdmin() || esVerificador(); }
+  var NOMBRE_ROL = { admin: "Administrador", verificador: "Verificador", soporte: "Soporte", consulta: "Consulta", cliente: "Cliente", sistema: "Sistema" };
   function dinero(n) { return IC.money(n); }
   function plural(n, uno, varios) { return n + " " + (n === 1 ? uno : varios); }
 
@@ -181,7 +187,7 @@
   async function obtenerRol() {
     try {
       var r = await api("/rest/v1/rpc/mi_rol", { method: "POST", body: "{}" });
-      return r === "admin" || r === "consulta" || r === "soporte" ? r : null;
+      return r === "admin" || r === "consulta" || r === "soporte" || r === "verificador" ? r : null;
     } catch (e) {
       if (!e.status) throw e;
       if (!faltaFuncion(e)) return null;
@@ -231,6 +237,12 @@
     var perfiles = t[0] || [], docs = t[1] || [], tarj = t[2] || [], ctas = t[3] || [], lista = t[4] || [];
     var notas = [];
     try { notas = await traerTodo("notas_cliente"); hay.notas = true; } catch (e) { hay.notas = false; }
+    datos.atencion = {}; hay.atencion = false;
+    try { (await api("/rest/v1/atencion?select=*") || []).forEach(function (a) { datos.atencion[a.cliente_id] = a; }); hay.atencion = true; } catch (e) { hay.atencion = false; }
+    datos.reclamos = []; hay.reclamos = false;
+    if (puedeRevisar()) {
+      try { datos.reclamos = await api("/rest/v1/rpc/reclamos_listar", { method: "POST", body: "{}" }) || []; hay.reclamos = true; } catch (e) { hay.reclamos = false; }
+    }
     datos.historial = []; hay.historial = false;
     if (esAdmin()) {
       try { datos.historial = await api("/rest/v1/auditoria?select=*&order=creado_en.desc&limit=3000") || []; hay.historial = true; }
@@ -370,9 +382,9 @@
   }
 
   /* ======================= acciones (solo administrador) ======================= */
-  async function accion(fn, btn) {
+  async function accion(fn, btn, permiteVerificador) {
     if (ocupado) return;
-    if (!esAdmin()) { IC.toast("Tu usuario es de consulta: no puede hacer cambios.", "err"); return; }
+    if (!(esAdmin() || (permiteVerificador && esVerificador()))) { IC.toast("Tu acceso no permite hacer este cambio.", "err"); return; }
     ocupado = true;
     if (btn) btn.disabled = true;
     try { await fn(); }
@@ -383,6 +395,13 @@
     try { await escribir("/rest/v1/avisos", "POST", { user_id: userId, titulo: titulo, texto: texto, tipo: tipo }); } catch (e) {}
   }
   async function decidir(item, aprobar, motivo) {
+    if (!esAdmin()) {
+      await api("/rest/v1/rpc/verificar_decidir", { method: "POST", body: JSON.stringify({ p_tabla: item.tabla, p_id: item.fila.id, p_aprobar: aprobar, p_motivo: motivo || null }) })
+        .catch(function (e) { if (faltaFuncion(e)) throw new Error("Falta activar el acceso Verificador en Supabase (supabase-equipo-verificador.sql)."); throw e; });
+      IC.toast(aprobar ? "Aprobado. El cliente ya fue avisado." : "Rechazado. El cliente ya fue avisado.", aprobar ? "ok" : "err");
+      await cargar(); render();
+      return;
+    }
     var esIdent = item.clase === "identidad";
     var cuerpo = { estado: aprobar ? (esIdent ? "verificado" : "verificada") : "rechazado", revisado_en: new Date().toISOString() };
     if (!aprobar) cuerpo.motivo = motivo || null;
@@ -392,6 +411,7 @@
       titulo = aprobar ? "Identidad verificada" : "Identidad rechazada";
       texto = aprobar ? "Ya validamos tu DNI y tu selfie. Puedes registrar tu tarjeta y crear tu operación."
                       : ("No pudimos validar tus documentos. " + (motivo || "Vuelve a subirlos con mejor luz y sin reflejos."));
+      if (aprobar) texto = "Ya validamos tu DNI y tu selfie con DNI. Puedes registrar tu tarjeta y crear tu operación.";
     } else {
       titulo = aprobar ? "Tarjeta verificada" : "Tarjeta rechazada";
       texto = aprobar ? ("Tu tarjeta " + (item.fila.banco || "") + " terminada en " + (item.fila.ultimos4 || "") + " quedó habilitada.")
@@ -401,13 +421,34 @@
     IC.toast(aprobar ? "Aprobado. El cliente ya fue avisado." : "Rechazado. El cliente ya fue avisado.", aprobar ? "ok" : "err");
     await cargar(); render();
   }
+  var MOTIVOS = {
+    identidad: ["La foto del DNI sale borrosa o con reflejos: vuelve a subirla con buena luz.",
+                "Falta la selfie sosteniendo tu DNI, con tu cara y el DNI completos.",
+                "Los datos del DNI no coinciden con los de tu registro.",
+                "Tu DNI está vencido: sube uno vigente."],
+    tarjeta: ["La foto no muestra tu nombre o los últimos 4 dígitos de la tarjeta.",
+              "El nombre de la tarjeta no coincide con el de tu cuenta.",
+              "Se ven los números completos de la tarjeta: tápalos y vuelve a subirla.",
+              "El estado de cuenta no corresponde a la tarjeta registrada."]
+  };
   function pedirMotivo(item) {
     IC.modal({
       title: "¿Por qué lo rechazas?",
       html: '<p class="muted">El cliente verá este mensaje en su panel, así sabrá qué corregir.</p>' +
-        '<div class="field mt-8"><label for="adMotivo">Motivo</label><textarea id="adMotivo" rows="3" maxlength="300" placeholder="Ej. La foto del DNI sale borrosa y no se lee el número."></textarea></div>',
+        '<div class="ad-motivos">' + MOTIVOS[item.clase === "identidad" ? "identidad" : "tarjeta"].map(function (m, i) { return '<button type="button" class="ad-motivo" data-m="' + i + '">' + esc(m) + "</button>"; }).join("") + "</div>" +
+        '<div class="field mt-8"><label for="adMotivo">Motivo</label><textarea id="adMotivo" rows="3" maxlength="300" placeholder="Elige uno de arriba o escribe el tuyo."></textarea></div>' +
+        '<p class="form-error hidden" id="adMotivoErr">Escribe el motivo: el cliente lo necesita para corregir.</p>',
       actions: [{ label: "Cancelar", cls: "btn-outline-dark" },
-        { label: "Rechazar y avisar", cls: "btn-danger", onClick: function () { var m = (($("adMotivo") && $("adMotivo").value) || "").trim(); accion(function () { return decidir(item, false, m); }); } }]
+        { label: "Rechazar y avisar", cls: "btn-danger", keepOpen: true, onClick: function () {
+            var m = (($("adMotivo") && $("adMotivo").value) || "").trim();
+            if (m.length < 5) { $("adMotivoErr").classList.remove("hidden"); $("adMotivo").focus(); return; }
+            IC.closeModal();
+            accion(function () { return decidir(item, false, m); }, null, true);
+          } }]
+    });
+    var lista = MOTIVOS[item.clase === "identidad" ? "identidad" : "tarjeta"];
+    document.querySelectorAll("#modalBg .ad-motivo").forEach(function (b) {
+      b.addEventListener("click", function () { $("adMotivo").value = lista[+b.dataset.m]; $("adMotivoErr").classList.add("hidden"); });
     });
   }
   async function cambiarOperacion(op, estado) {
@@ -439,18 +480,85 @@
   }
   async function guardarNota(c, texto, btn) {
     await accion(async function () {
-      var r = await escribir("/rest/v1/notas_cliente", "POST", { cliente_id: c.id, texto: texto });
+      var r = await api("/rest/v1/notas_cliente", { method: "POST", body: JSON.stringify({ cliente_id: c.id, texto: texto }), prefer: "return=representation" });
+      if (!Array.isArray(r) || !r.length) throw new Error("El servidor no guardó la nota.");
       c.notas.unshift(r[0]);
       IC.toast("Nota guardada.", "ok");
       render();
-    }, btn);
+    }, btn, true);
   }
-  function waCliente(p) {
-    if (!esAdmin()) return;
+  /* ---------- WhatsApp con respuestas rápidas ---------- */
+  function plantillasWA(p) {
+    var n = String((p && p.nombres) || "").split(" ")[0], yo = String(perfil.nombre || "").split(" ")[0];
+    var l = [
+      ["Saludo", "Hola " + n + ", te escribe " + yo + " de Impulsa Crédito. ¿En qué te puedo ayudar?"],
+      ["Falta su DNI", "Hola " + n + ", para continuar necesitamos tu DNI (frente y reverso) y una selfie sosteniendo tu DNI. Súbelos en impulsacredito.com/app → Identificación."],
+      ["Foto no se lee", "Hola " + n + ", revisamos tus fotos pero no se leen bien. ¿Puedes volver a subirlas con buena luz y sin reflejos en impulsacredito.com/app?"],
+      ["Identidad aprobada", "Hola " + n + ", ya verificamos tu identidad. El siguiente paso es registrar tu tarjeta y tu cuenta en impulsacredito.com/app."],
+      ["Tarjeta aprobada", "Hola " + n + ", tu tarjeta quedó verificada. Ya puedes crear tu operación en impulsacredito.com/app → Nueva operación."],
+      ["Operación recibida", "Hola " + n + ", recibimos tu solicitud de operación. En breve te enviamos por aquí los datos para realizar el pago."]
+    ];
+    if (esAdmin()) l.push(["Depósito realizado", "Hola " + n + ", ya realizamos el depósito en tu cuenta. Puedes ver tu comprobante en impulsacredito.com/app → Comprobantes."]);
+    return l;
+  }
+  function waCliente(p, c) {
+    if (!verContacto()) return;
     var tel = String((p && p.celular) || "").replace(/\D/g, "");
     if (!tel) { IC.toast("Este cliente no dejó su celular.", "err"); return; }
     if (tel.length === 9) tel = "51" + tel;
-    window.open("https://wa.me/" + tel + "?text=" + encodeURIComponent("Hola " + ((p && p.nombres) || "") + ", te escribimos de Impulsa Crédito sobre tu solicitud."), "_blank", "noopener");
+    var l = plantillasWA(p);
+    IC.modal({
+      title: "Escribir a " + (((p && p.nombres) || "") + " " + ((p && p.apellidos) || "")).trim(),
+      html: '<p class="muted">Elige un mensaje, ajústalo si quieres y ábrelo en WhatsApp.</p>' +
+        '<div class="ad-plantillas">' + l.map(function (x, i) { return '<button type="button" class="ad-motivo' + (i === 0 ? " on" : "") + '" data-p="' + i + '">' + esc(x[0]) + "</button>"; }).join("") + "</div>" +
+        '<div class="field mt-8"><label for="adWaTexto">Mensaje</label><textarea id="adWaTexto" rows="4" maxlength="1000">' + esc(l[0][1]) + "</textarea></div>" +
+        '<p class="small text-muted">Se abre WhatsApp con el número ' + esc(tel.replace(/^51/, "")) + ".</p>",
+      actions: [{ label: "Cancelar", cls: "btn-outline-dark" },
+        { label: "Abrir WhatsApp", cls: "btn-primary", onClick: function () {
+            var t = (($("adWaTexto") && $("adWaTexto").value) || "").trim();
+            window.open("https://wa.me/" + tel + "?text=" + encodeURIComponent(t), "_blank", "noopener");
+            if (c && hay.atencion && !atiende(c.id)) tomarCliente(c, true);
+          } }]
+    });
+    document.querySelectorAll("#modalBg [data-p]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        document.querySelectorAll("#modalBg [data-p]").forEach(function (x) { x.classList.toggle("on", x === b); });
+        $("adWaTexto").value = l[+b.dataset.p][1];
+      });
+    });
+  }
+
+  /* ---------- "Lo atiendo yo" ---------- */
+  function miId() { return (sesion && sesion.user && sesion.user.id) || ""; }
+  function atiende(clienteId) {
+    var a = datos.atencion[clienteId];
+    if (!a) return null;
+    if (a.por !== miId() && new Date(a.desde) < new Date(Date.now() - 2 * 3600 * 1000)) return null; // más de 2 horas: queda libre
+    return a;
+  }
+  function esMio(a) { return !!a && a.por === miId(); }
+  async function tomarCliente(c, callado) {
+    try {
+      var r = await api("/rest/v1/rpc/atencion_tomar", { method: "POST", body: JSON.stringify({ p_cliente: c.id }) });
+      if (r) datos.atencion[c.id] = r;
+      if (!callado) IC.toast("Listo: el equipo verá que tú atiendes a este cliente.", "ok");
+      render();
+    } catch (e) { IC.toast(e.message || "No se pudo marcar.", "err"); }
+  }
+  async function soltarCliente(c) {
+    try { await api("/rest/v1/rpc/atencion_soltar", { method: "POST", body: JSON.stringify({ p_cliente: c.id }) }); delete datos.atencion[c.id]; render(); }
+    catch (e) { IC.toast(e.message || "No se pudo soltar.", "err"); }
+  }
+  function atencionHTML(c, conBoton) {
+    if (!hay.atencion || !c) return "";
+    var a = atiende(c.id);
+    if (a) return '<span class="ad-atiende' + (esMio(a) ? " mio" : "") + '">' + (esMio(a) ? "Lo atiendes tú" : "Lo atiende " + esc(a.por_nombre || "otra persona")) + " · " + esc(hace(a.desde)) + "</span>" +
+      (conBoton && (esMio(a) || esAdmin()) ? '<button type="button" class="ad-boton-sec ad-btn-mini" data-soltar="' + esc(c.id) + '">Soltar</button>' : "");
+    return conBoton ? '<button type="button" class="ad-boton-sec ad-btn-mini" data-tomar="' + esc(c.id) + '">Lo atiendo yo</button>' : "";
+  }
+  function enlazarAtencion(cont) {
+    cont.querySelectorAll("[data-tomar]").forEach(function (b) { b.addEventListener("click", function (e) { e.stopPropagation(); var c = datos.porId[b.dataset.tomar]; if (c) tomarCliente(c); }); });
+    cont.querySelectorAll("[data-soltar]").forEach(function (b) { b.addEventListener("click", function (e) { e.stopPropagation(); var c = datos.porId[b.dataset.soltar]; if (c) soltarCliente(c); }); });
   }
 
   /* ======================= cuenta propia: contraseña y perfil ======================= */
@@ -504,7 +612,10 @@
       '<div class="ad-elegir-rol" role="radiogroup" aria-labelledby="' + nombreCampo + 'Tit">' +
         op("consulta", "Consulta", "Ve clientes y operaciones. No ve fotos.") +
         op("soporte", "Soporte", "Además ve las fotos del DNI, la selfie y las tarjetas.") +
-      "</div><p class=\"ad-campo-nota\">En los dos: cuentas, celulares y correos ocultos; no aprueba, no cambia nada ni descarga datos.</p></div>";
+        op("verificador", "Verificador", "Aprueba o rechaza documentos, ve fotos y datos de contacto, escribe notas y atiende reclamos.") +
+      "</div><p class=\"ad-campo-nota\">Ninguno marca depósitos, ve números de cuenta completos ni descarga datos.</p></div>";
+  }
+  function rolDe(t) { return t && (t.rol === "soporte" || t.rol === "verificador") ? t.rol : "consulta";
   }
   function rolElegido(nombreCampo) {
     var r = document.querySelector('input[name="' + nombreCampo + '"]:checked');
@@ -604,7 +715,9 @@
     check: svg('<path d="M20 6L9 17l-5-5"/>'),
     persona: svg('<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0116 0"/>'),
     doc: svg('<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>'),
-    deposito: svg('<path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 21h16"/>')
+    deposito: svg('<path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 21h16"/>'),
+    libro: svg('<path d="M12 6.5C10.5 5 8.5 4.5 6 4.5c-1 0-2 .1-2.8.3v13c.8-.2 1.8-.3 2.8-.3 2.5 0 4.5.5 6 2 1.5-1.5 3.5-2 6-2 1 0 2 .1 2.8.3v-13c-.8-.2-1.8-.3-2.8-.3-2.5 0-4.5.5-6 2zM12 6.5v13"/>'),
+    mano: svg('<path d="M8 13V5.5a1.5 1.5 0 013 0V12M11 11V4a1.5 1.5 0 013 0v7M14 11V5.5a1.5 1.5 0 013 0V14c0 4-2.5 7-6.5 7S5 18.5 4.5 16L3 12.5a1.5 1.5 0 012.6-1.5L8 14"/>')
   };
   function chip(estado) {
     var m = { en_revision: ["En revisión", "warn"], verificado: ["Verificado", "ok"], verificada: ["Verificada", "ok"], rechazado: ["Rechazado", "err"],
@@ -1061,7 +1174,7 @@
       .concat(datos.ops.filter(pendiente).map(function (o) { return { f: o.creado_en, tipo: "pago", o: o, t: "Depositar " + (o.codigo || "") + " · " + (o.nombre || ""), m: dinero(o.neto) }; }))
       .sort(function (a, b) { return new Date(a.f) - new Date(b.f); });
 
-    cont.innerHTML =
+    cont.innerHTML = paraHoyHTML() +
       '<div class="ad-kpis">' +
         kpi(ICO.soles, "Efectivizado", dinero(sumar(comp, "monto")), (conAnterior ? delta(sumar(comp, "monto"), sumar(compA, "monto")) : "") + esc(vs)) +
         kpi(ICO.estrella, "Comisiones ganadas", dinero(sumar(comp, "comision")), (conAnterior ? delta(sumar(comp, "comision"), sumar(compA, "comision")) : "") + esc(vs), "oscuro") +
@@ -1096,6 +1209,14 @@
                       : '<div class="ad-grafico-vacio" style="min-height:150px">Sin operaciones completadas en este periodo.</div>') + "</section>" +
       "</div>";
 
+    cont.querySelectorAll("[data-ir]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        if (b.dataset.ir === "ops") { ops.filtro = "pend_pago"; ops.pag = 1; }
+        if (b.dataset.ir === "reclamos") { recl.filtro = "pendientes"; recl.pag = 1; }
+        if (b.dataset.ir === "pendientes") pend.tipo = "todo";
+        irA(b.dataset.ir);
+      });
+    });
     graficos = [["adGrafDash", cubos, g.gran, dash.metrica]];
     dibujarGrafico("adGrafDash", cubos, g.gran, dash.metrica);
     enlazarSeg("adDashMet", function (v) { dash.metrica = v; render(); });
@@ -1116,19 +1237,31 @@
       : [["Tarjeta (frente) o estado de cuenta", f.foto_frontal, f.tiene_foto_frontal]].concat(f.foto_posterior || f.tiene_foto_posterior ? [["Tarjeta — reverso", f.foto_posterior, f.tiene_foto_posterior]] : []);
     return '<article class="ad-card"><header class="ad-card-head"><div>' +
         '<span class="ad-tipo ' + (item.clase === "identidad" ? "t-id" : "t-card") + '">' + (item.clase === "identidad" ? "Identidad" : "Tarjeta") + "</span>" +
-        "<h3>" + esc(nombre(item.cliente)) + "</h3>" +
+        "<h3>" + esc(nombre(item.cliente)) + "</h3>" + (item.cliente ? '<div class="ad-atiende-fila">' + atencionHTML(item.cliente, true) + "</div>" : "") +
         '<p class="ad-meta">' + esc(p.tipo_doc || "DNI") + " " + esc(p.documento || "—") + " · " + esc(p.celular || "sin celular") + " · enviado " + esc(hace(f.creado_en)) + "</p>" +
       "</div><div>" + chip(f.estado) + "</div></header>" +
       (item.clase === "tarjeta" ? '<p class="ad-detalle"><b>' + esc(f.banco || "") + "</b> " + esc(f.marca || "") + " ···· " + esc(f.ultimos4 || "") + " · Titular: " + esc(f.titular || "—") + "</p>" : "") +
       (!verFotos()
         ? '<ul class="ad-recibidos">' + fotos.map(function (x) { return '<li class="' + (x[2] ? "si" : "no") + '">' + (x[2] ? "✓ " : "✗ ") + esc(x[0]) + "</li>"; }).join("") + "</ul>"
         : '<div class="ad-fotos">' + fotos.map(function (x) { return "<figure><figcaption>" + esc(x[0]) + '</figcaption><div class="ad-foto" data-foto="' + esc(x[1] || "") + '"><span class="ad-cargando"></span></div></figure>'; }).join("") + "</div>") +
+      (puedeRevisar() ? listaControlHTML(item, i) : "") +
       '<footer class="ad-acciones"><button class="btn btn-outline-dark btn-sm" data-ficha-p="' + i + '">Ver ficha 360°</button>' +
-        (esAdmin()
+        (puedeRevisar()
           ? '<div class="ad-acciones-der"><button class="btn btn-outline-dark btn-sm ad-wa" data-wa="' + i + '" title="Escribir por WhatsApp" aria-label="Escribir por WhatsApp">' + ICO.wa + "</button>" +
-            '<button class="btn btn-danger btn-sm" data-no="' + i + '">Rechazar</button><button class="btn btn-primary btn-sm" data-si="' + i + '">Aprobar</button></div>'
-          : '<span class="ad-sub">' + (verFotos() ? "Solo el administrador aprueba o rechaza." : "Solo el administrador ve las fotos y aprueba.") + "</span>") +
+            '<button class="btn btn-danger btn-sm" data-no="' + i + '">Rechazar</button><button class="btn btn-primary btn-sm" data-si="' + i + '" disabled title="Marca primero la lista de control">Aprobar</button></div>'
+          : '<span class="ad-sub">' + (verFotos() ? "Solo el administrador o el Verificador aprueban o rechazan." : "Solo el administrador o el Verificador ven las fotos y aprueban.") + "</span>") +
       "</footer></article>";
+  }
+  var CONTROL = {
+    identidad: ["Las 3 fotos se ven nítidas y completas", "El DNI está vigente y es de una persona mayor de edad",
+                "La selfie muestra a la misma persona sosteniendo su DNI", "Nombre y DNI coinciden con los de su registro"],
+    tarjeta: ["Se ven el nombre y los últimos 4 dígitos", "El nombre coincide con el del cliente",
+              "Banco y últimos 4 dígitos coinciden con lo registrado", "Los números completos están tapados"]
+  };
+  function listaControlHTML(item, i) {
+    var l = CONTROL[item.clase === "identidad" ? "identidad" : "tarjeta"];
+    return '<fieldset class="ad-control" data-control="' + i + '"><legend>Antes de aprobar, revisa:</legend>' +
+      l.map(function (t, k) { return '<label><input type="checkbox" data-c="' + k + '"><span>' + esc(t) + "</span></label>"; }).join("") + "</fieldset>";
   }
   function vistaPendientes(cont) {
     var todos = datos.pendientes, nId = todos.filter(function (p) { return p.clase === "identidad"; }).length;
@@ -1140,9 +1273,17 @@
       (lista.length ? '<div class="ad-revision">' + lista.map(function (it) { return tarjetaPendiente(it, todos.indexOf(it)); }).join("") + "</div>" : '<div class="ad-vacio"><h3>Nada en esta categoría</h3></div>');
     enlazarSeg("adPendTipo", function (v) { pend.tipo = v; render(); });
     if (verFotos()) pintarFotos(cont);
-    cont.querySelectorAll("[data-si]").forEach(function (b) { b.addEventListener("click", function () { accion(function () { return decidir(todos[+b.dataset.si], true); }, b); }); });
+    cont.querySelectorAll("[data-si]").forEach(function (b) { b.addEventListener("click", function () { accion(function () { return decidir(todos[+b.dataset.si], true); }, b, true); }); });
+    cont.querySelectorAll("[data-control]").forEach(function (f) {
+      f.addEventListener("change", function () {
+        var listo = Array.prototype.every.call(f.querySelectorAll("input"), function (x) { return x.checked; });
+        var b = cont.querySelector('[data-si="' + f.dataset.control + '"]');
+        if (b) { b.disabled = !listo; b.title = listo ? "" : "Marca primero la lista de control"; }
+      });
+    });
     cont.querySelectorAll("[data-no]").forEach(function (b) { b.addEventListener("click", function () { pedirMotivo(todos[+b.dataset.no]); }); });
-    cont.querySelectorAll("[data-wa]").forEach(function (b) { b.addEventListener("click", function () { var it = todos[+b.dataset.wa]; waCliente(it.cliente ? it.cliente.perfil : null); }); });
+    cont.querySelectorAll("[data-wa]").forEach(function (b) { b.addEventListener("click", function () { var it = todos[+b.dataset.wa]; waCliente(it.cliente ? it.cliente.perfil : null, it.cliente); }); });
+    enlazarAtencion(cont);
     cont.querySelectorAll("[data-ficha-p]").forEach(function (b) { b.addEventListener("click", function () { var it = todos[+b.dataset.fichaP]; if (it.cliente) abrirFicha(it.cliente.id); }); });
   }
 
@@ -1206,7 +1347,7 @@
     else if (idn.estado === "rechazado") avisos.push(["err", "Identidad rechazada" + (idn.motivo ? ": «" + idn.motivo + "»" : "") + "."]);
     c.tarjetas.filter(function (t) { return t.estado === "en_revision"; }).forEach(function (t) { avisos.push(["warn", "Tarjeta " + (t.banco || "") + " ····" + (t.ultimos4 || "") + " espera revisión."]); });
     if (pp.length) avisos.push(["warn", plural(pp.length, "operación pendiente", "operaciones pendientes") + " de pago por " + dinero(sumar(pp, "neto")) + "."]);
-    if (esAdmin()) {
+    if (verContacto()) {
       var cel = String(p.celular || "").replace(/\D/g, ""), mail = String(p.email || "").toLowerCase();
       datos.clientes.forEach(function (o) {
         if (o.id === c.id) return;
@@ -1227,8 +1368,8 @@
       '<button class="ad-boton-sec ad-volver" id="adVolver">‹ Volver a clientes</button>' +
       '<section class="ad-card"><div class="ad-360-cab">' + avatarHTML(nombre(c), null, "grande") +
         '<div class="quien"><h2>' + esc(nombre(c)) + '</h2><p class="ad-meta">' + esc((p.tipo_doc || "DNI") + " " + (p.documento || "")) + " · " + esc(p.celular || "sin celular") + " · " + esc(p.email || "sin correo") + "</p>" +
-          '<div class="chips">' + chip(estadoIdentidad(c)) + '<span class="ad-chip">Cliente desde ' + esc(fecha(p.creado_en)) + '</span><span class="ad-chip">Activo ' + esc(hace(c.ultima)) + "</span></div></div>" +
-        (esAdmin() ? '<button class="btn btn-outline-dark btn-sm ad-wa" id="adWaFicha">' + ICO.wa + " WhatsApp</button>" : "") + "</div>" +
+          '<div class="chips">' + chip(estadoIdentidad(c)) + '<span class="ad-chip">Cliente desde ' + esc(fecha(p.creado_en)) + '</span><span class="ad-chip">Activo ' + esc(hace(c.ultima)) + "</span>" + atencionHTML(c, true) + "</div></div>" +
+        (verContacto() ? '<button class="btn btn-outline-dark btn-sm ad-wa" id="adWaFicha">' + ICO.wa + " WhatsApp</button>" : "") + "</div>" +
         '<div class="ad-360-kpis"><div><span>Efectivizado</span><b>' + dinero(sumar(comp, "monto")) + "</b></div><div><span>Comisión generada</span><b>" + dinero(sumar(comp, "comision")) + "</b></div>" +
           "<div><span>Operaciones</span><b>" + comp.length + " de " + c.ops.length + "</b></div><div><span>Ticket promedio</span><b>" + dinero(comp.length ? sumar(comp, "monto") / comp.length : 0) + "</b></div>" +
           "<div><span>Última operación</span><b>" + esc(ultimaOp ? fecha(ultimaOp.creado_en) : "—") + "</b></div></div></section>" +
@@ -1257,9 +1398,9 @@
           "</section>" +
         "</div><div>" +
           (avisos.length ? '<section class="ad-card"><div class="ad-card-tit"><div><h3>Alertas</h3></div></div><ul class="ad-avisos">' + avisos.map(function (a) { return '<li class="' + a[0] + '">' + esc(a[1]) + "</li>"; }).join("") + "</ul></section>" : "") +
-          '<section class="ad-card"><div class="ad-card-tit"><div><h3>Notas internas</h3><p>' + (esAdmin() ? "Las ve todo el equipo. No se editan ni se borran." : "Escritas por el administrador") + "</p></div></div>" +
+          '<section class="ad-card"><div class="ad-card-tit"><div><h3>Notas internas</h3><p>' + (puedeRevisar() ? "Las ve todo el equipo. No se editan ni se borran." : "Escritas por el equipo") + "</p></div></div>" +
             (!hay.notas ? '<p class="ad-sub">Las notas se activan al ejecutar supabase-equipo-consulta.sql en Supabase.</p>'
-              : (esAdmin() ? '<div class="ad-nota-form"><label for="adNota" class="sr-only">Nueva nota</label><textarea id="adNota" rows="2" maxlength="2000" placeholder="Ej. Llamó hoy: prefiere que lo contacten por la tarde."></textarea><button class="btn btn-primary btn-sm" id="adGuardarNota">Guardar nota</button></div>' : "") +
+              : (puedeRevisar() ? '<div class="ad-nota-form"><label for="adNota" class="sr-only">Nueva nota</label><textarea id="adNota" rows="2" maxlength="2000" placeholder="Ej. Llamó hoy: prefiere que lo contacten por la tarde."></textarea><button class="btn btn-primary btn-sm" id="adGuardarNota">Guardar nota</button></div>' : "") +
                 (c.notas.length ? '<ul class="ad-notas">' + c.notas.map(function (n) { return "<li><p>" + esc(n.texto) + '</p><span class="ad-sub">' + esc(n.autor_email || "Equipo") + " · " + esc(fechaHora(n.creado_en)) + "</span></li>"; }).join("") + "</ul>" : '<p class="ad-sub" style="margin-top:10px">Sin notas todavía.</p>')) +
           "</section>" +
           '<section class="ad-card"><div class="ad-card-tit"><div><h3>Línea de tiempo</h3><p>Todo lo que pasó con este cliente</p></div></div><ul class="ad-linea">' +
@@ -1270,7 +1411,8 @@
 
     if (verFotos()) pintarFotos(cont);
     $("adVolver").addEventListener("click", function () { irA("clientes"); });
-    if ($("adWaFicha")) $("adWaFicha").addEventListener("click", function () { waCliente(p); });
+    if ($("adWaFicha")) $("adWaFicha").addEventListener("click", function () { waCliente(p, c); });
+    enlazarAtencion(cont);
     if ($("adEliminarCli")) $("adEliminarCli").addEventListener("click", function () { pedirEliminarCliente(c); });
     filasClicables(cont, function (k) { abrirOperacion(c.ops[+k]); });
     if ($("adGuardarNota")) $("adGuardarNota").addEventListener("click", function () {
@@ -1364,7 +1506,7 @@
   function agregarTrabajador() {
     IC.modal({
       title: "Agregar trabajador",
-      html: '<p class="muted">Tendrá acceso de <b>solo lectura</b>: ve clientes y operaciones, pero no cambia nada ni descarga datos.</p>' +
+      html: '<p class="muted">Elige qué podrá hacer. Ninguno de estos accesos marca depósitos ni descarga datos.</p>' +
         '<div class="field mt-8"><label for="eqNombre">Nombre</label><input id="eqNombre" maxlength="80" placeholder="Ej. Lucía Ramos" autocomplete="off"></div>' +
         '<div class="field"><label for="eqPuesto">Puesto de trabajo</label><input id="eqPuesto" maxlength="60" placeholder="Ej. Asesora comercial" autocomplete="off"></div>' +
         elegirRolHTML("eqRol", "consulta") +
@@ -1388,7 +1530,7 @@
               catch (e) {
                 /* sin supabase-equipo-soporte.sql todavía: Consulta funciona igual, Soporte no */
                 if (!faltaFuncion(e)) throw e;
-                if (tipo === "soporte") throw new Error("Para dar acceso Soporte, primero ejecuta supabase-equipo-soporte.sql en Supabase. Mientras tanto puedes crearlo como Consulta.");
+                if (tipo !== "consulta") throw new Error("Para dar este acceso, primero ejecuta en Supabase supabase-equipo-soporte.sql y supabase-equipo-verificador.sql. Mientras tanto puedes crearlo como Consulta.");
                 await api("/rest/v1/rpc/equipo_agregar", { method: "POST", body: JSON.stringify({ p_email: correo, p_nombre: nom, p_puesto: pue || null }) });
               }
               IC.closeModal();
@@ -1451,16 +1593,18 @@
     if (eq.lista === null) { cont.innerHTML = '<div class="ad-vacio"><span class="ad-cargando grande"></span><p>Cargando el equipo...</p></div>'; cargarEquipo().then(render); return; }
     if (!eqReloj) eqReloj = setInterval(refrescarEquipo, 30000);
     var conEstado = eq.conEstado;
-    var cuantos = function (r) { return eq.lista.filter(function (t) { return (t.rol === "soporte" ? "soporte" : "consulta") === r; }).length; };
+    var cuantos = function (r) { return eq.lista.filter(function (t) { return rolDe(t) === r; }).length; };
     function tarjetaRol(titulo, extra, texto, puntos) {
       return '<div class="ad-rol"><h4>' + titulo + " " + extra + "</h4><p>" + texto + "</p><ul>" +
         puntos.map(function (p) { return '<li class="' + p[0] + '">' + p[1] + "</li>"; }).join("") + "</ul></div>";
     }
     var roles =
-      '<section class="ad-card"><div class="ad-card-tit"><div><h3>Tipos de acceso</h3><p>Lo que cada persona puede hacer. Lo controla el servidor, no solo la pantalla.</p></div></div><div class="ad-roles tres">' +
+      '<section class="ad-card"><div class="ad-card-tit"><div><h3>Tipos de acceso</h3><p>Lo que cada persona puede hacer. Lo controla el servidor, no solo la pantalla.</p></div></div><div class="ad-roles cuatro">' +
         tarjetaRol("Administrador", '<span class="ad-tu">Tú</span>', "Control total del negocio.",
-          [["si", "Ve todo: fotos y datos completos"], ["si", "Aprueba o rechaza documentos y tarjetas"], ["si", "Marca depósitos y cancela operaciones"], ["si", "Descarga reportes a Excel"], ["si", "Administra al equipo y ve la auditoría"]]) +
-        tarjetaRol("Soporte", '<span class="ad-cuenta-rol">' + plural(cuantos("soporte"), "persona", "personas") + "</span>", "Para validar identidades y resolver casos.",
+          [["si", "Ve todo: fotos y datos completos"], ["si", "Aprueba o rechaza documentos y tarjetas"], ["si", "Marca depósitos y cancela operaciones"], ["si", "Descarga reportes a Excel"], ["si", "Administra al equipo, ve la auditoría y elimina clientes"]]) +
+        tarjetaRol("Verificador", '<span class="ad-cuenta-rol">' + plural(cuantos("verificador"), "persona", "personas") + "</span>", "Para atender clientes y revisar documentos.",
+          [["si", "Aprueba o rechaza identidades y tarjetas"], ["si", "Ve fotos, celulares y correos para contactar"], ["si", "Escribe notas y atiende reclamos"], ["no", "No marca depósitos ni cancela operaciones"], ["no", "No descarga datos ni maneja al equipo"]]) +
+        tarjetaRol("Soporte", '<span class="ad-cuenta-rol">' + plural(cuantos("soporte"), "persona", "personas") + "</span>", "Para revisar casos sin aprobar.",
           [["si", "Ve clientes, operaciones, reportes y notas"], ["si", "Ve las fotos del DNI, la selfie y las tarjetas"], ["no", "No ve cuentas, celulares ni correos completos"], ["no", "No aprueba, no cambia, no borra"], ["no", "No descarga datos ni ve la auditoría"]]) +
         tarjetaRol("Consulta", '<span class="ad-cuenta-rol">' + plural(cuantos("consulta"), "persona", "personas") + "</span>", "Para atender clientes sin riesgo.",
           [["si", "Ve clientes, operaciones, reportes y notas"], ["no", "No ve fotos del DNI, la selfie ni las tarjetas"], ["no", "No ve cuentas, celulares ni correos completos"], ["no", "No aprueba, no cambia, no borra"], ["no", "No descarga datos ni ve la auditoría"]]) +
@@ -1480,7 +1624,7 @@
           (t.puesto ? '<span class="puesto">' + esc(t.puesto) + "</span>" : "") +
           '<span class="mail">' + esc(t.email || "") + " · desde " + esc(fecha(t.desde)) +
             (conEstado ? "" : " · " + (t.ultimo_ingreso ? "último ingreso " + esc(hace(t.ultimo_ingreso)) : "aún no entra")) + "</span></div></div>" +
-        '<div class="ad-eq-acceso">' + accesoHTML(t.rol === "soporte" ? "soporte" : "consulta") + "</div>" +
+        '<div class="ad-eq-acceso">' + accesoHTML(rolDe(t)) + "</div>" +
         (conEstado ? '<div class="ad-eq-estado" data-eqestado="' + esc(t.id) + '">' + estadoHTML(e) + "</div>" : "") +
         '<div class="acc"><button class="btn btn-outline-dark btn-sm" data-eqeditar="' + i + '">Editar</button>' +
           '<button class="btn btn-outline-dark btn-sm" data-eqclave="' + i + '" title="Le llega a su correo un enlace para crear una contraseña nueva">Restablecer clave</button>' +
@@ -1518,7 +1662,7 @@
       b.addEventListener("click", function () {
         var t = eq.lista[+b.dataset.eqeditar], aviso = null;
         modalPerfil({ titulo: "Editar a " + (t.nombre || t.email), nombre: t.nombre, puesto: t.puesto, avatar: t.avatar,
-          rol: conEstado ? (t.rol === "soporte" ? "soporte" : "consulta") : null,
+          rol: conEstado ? rolDe(t) : null,
           aviso: function () { return aviso || "Perfil guardado."; },
           guardar: async function (nom, pue, foto, nuevoRol) {
             var cuerpo = { p_id: t.id, p_nombre: nom, p_puesto: pue || null, p_avatar: foto };
@@ -1555,6 +1699,8 @@
     if (h.accion === "ingreso_panel") return "entró al panel";
     if (h.accion === "equipo_alta") return "dio acceso de " + (d.rol === "soporte" ? "soporte" : "consulta") + " a " + (d.nombre || d.email || "una persona");
     if (h.accion === "equipo_baja") return "quitó el acceso a " + (d.nombre || "una persona");
+    if (h.accion === "reclamo_atendido") return "marcó como atendido el reclamo " + (d.codigo || "");
+    if (h.accion === "reclamo_reabierto") return "reabrió el reclamo " + (d.codigo || "");
     if (h.accion === "cliente_eliminado") return "eliminó al cliente " + (d.nombre || "") + (d.dni_final ? " (DNI ···" + d.dni_final + ")" : "") + (d.operaciones ? " con " + plural(d.operaciones, "operación", "operaciones") : "");
     if (h.accion === "equipo_edicion") {
       if (d.rol && d.rol_antes && d.rol !== d.rol_antes) return "cambió el acceso de " + (d.nombre || "una persona") + " a " + (NOMBRE_ROL[d.rol] || d.rol);
@@ -1605,6 +1751,102 @@
     enlazarPaginador(cont, "aud", aud);
   }
 
+  /* ---------- Para hoy: lo que el equipo tiene que resolver ---------- */
+  function paraHoyHTML() {
+    var it = [], porPagar = datos.ops.filter(pendiente), abiertos = reclamosAbiertos();
+    var urgentes = abiertos.filter(function (r) { return plazoReclamo(r)[0] !== "info"; }).length;
+    it.push(["pendientes", ICO.doc, "Por revisar", datos.pendientes.length, datos.pendientes.length ? "identidades y tarjetas esperan" : "todo al día"]);
+    if (esAdmin()) it.push(["ops", ICO.deposito, "Por pagar", porPagar.length, porPagar.length ? dinero(sumar(porPagar, "neto")) + " por depositar" : "nada pendiente"]);
+    if (hay.reclamos) it.push(["reclamos", ICO.libro, "Reclamos abiertos", abiertos.length, abiertos.length ? (urgentes ? plural(urgentes, "vence pronto o venció", "vencen pronto o vencieron") : "dentro del plazo") : "ninguno pendiente"]);
+    if (hay.atencion) {
+      var mios = Object.keys(datos.atencion).filter(function (k) { return esMio(atiende(k)); }).length;
+      it.push(["clientes", ICO.mano, "Atiendes tú", mios, mios ? plural(mios, "cliente a tu cargo", "clientes a tu cargo") : "usa «Lo atiendo yo» en la ficha"]);
+    }
+    return '<div class="ad-hoy" aria-label="Para hoy">' + it.map(function (x) {
+      var alerta = x[3] > 0 && x[0] !== "clientes";
+      return '<button type="button" class="ad-hoy-item' + (alerta ? " alerta" : "") + (x[0] === "reclamos" && urgentes ? " urgente" : "") + '" data-ir="' + x[0] + '">' +
+        '<span class="ic">' + x[1] + '</span><span class="txt"><span class="tit">' + esc(x[2]) + "</span><b>" + x[3] + "</b><small>" + esc(x[4]) + "</small></span>" + ICO.chev + "</button>";
+    }).join("") + "</div>";
+  }
+
+  /* ---------- Reclamos (administrador y Verificador) ---------- */
+  function sumarHabiles(desde, n) {
+    var d = new Date(desde); d.setHours(0, 0, 0, 0);
+    var k = 0;
+    while (k < n) { d.setDate(d.getDate() + 1); var w = d.getDay(); if (w !== 0 && w !== 6) k++; }
+    return d;
+  }
+  function habilesHasta(fin) {
+    var d = new Date(); d.setHours(0, 0, 0, 0);
+    var k = 0;
+    while (d < fin) { d.setDate(d.getDate() + 1); var w = d.getDay(); if (w !== 0 && w !== 6) k++; }
+    return k;
+  }
+  /* [clase, texto]: ok atendido · info a tiempo · warn 3 días o menos · err vencido */
+  function plazoReclamo(r) {
+    if (r.atendido_en) return ["ok", "Atendido el " + fecha(r.atendido_en)];
+    var vence = sumarHabiles(r.creado_en, 15), hoy = new Date(); hoy.setHours(0, 0, 0, 0);
+    if (vence < hoy) return ["err", "Venció el " + fecha(vence)];
+    var q = habilesHasta(vence);
+    return [q <= 3 ? "warn" : "info", q === 0 ? "Vence hoy" : "Vence en " + plural(q, "día hábil", "días hábiles")];
+  }
+  function reclamosAbiertos() { return (datos.reclamos || []).filter(function (r) { return !r.atendido_en; }); }
+  function vistaReclamos(cont) {
+    if (!puedeRevisar()) { irA("inicio"); return; }
+    if (!hay.reclamos) { cont.innerHTML = '<div class="ad-vacio"><h3>Los reclamos aún no están en el panel</h3><p>Ejecuta <b>supabase-equipo-verificador.sql</b> en Supabase y recarga la página (F5).</p></div>'; return; }
+    var todos = datos.reclamos, abiertos = reclamosAbiertos();
+    var lista = todos.filter(function (r) { return recl.filtro === "todos" || (recl.filtro === "pendientes" ? !r.atendido_en : !!r.atendido_en); });
+    var vis = pagina(lista, recl);
+    cont.innerHTML =
+      '<div class="ad-barra">' + seg("adReclFiltro", [["pendientes", "Pendientes (" + abiertos.length + ")"], ["atendidos", "Atendidos (" + (todos.length - abiertos.length) + ")"], ["todos", "Todos (" + todos.length + ")"]], recl.filtro) +
+        '<span class="ad-sub" style="margin-left:auto">Plazo legal: 15 días hábiles, ampliable 15 más avisando al consumidor. No descuenta feriados.</span></div>' +
+      (lista.length
+        ? '<div class="ad-tabla-wrap"><table class="ad-tabla cards"><thead><tr><th>Código</th><th>Fecha</th><th>Tipo</th><th>Consumidor</th><th>Plazo</th></tr></thead><tbody>' +
+            vis.map(function (r, i) {
+              var pl = plazoReclamo(r);
+              return '<tr class="fila-link" tabindex="0" data-k="' + i + '"><td data-label="Código"><b>' + esc(r.codigo || "—") + '</b></td><td class="fecha" data-label="Fecha">' + esc(fecha(r.creado_en)) + '</td><td data-label="Tipo">' + esc(r.tipo || "—") + "</td>" +
+                '<td data-label="Consumidor">' + esc(((r.nombres || "") + " " + (r.apellidos || "")).trim() || "—") + '<span class="ad-sub">' + esc(((r.tipo_doc || "") + " " + (r.documento || "")).trim()) + "</span></td>" +
+                '<td data-label="Plazo"><span class="ad-plazo ' + pl[0] + '">' + esc(pl[1]) + "</span></td></tr>";
+            }).join("") + "</tbody></table></div>" + paginador(lista.length, recl, "recl", ["reclamo", "reclamos"])
+        : '<div class="ad-vacio"><div class="ad-vacio-ico">✓</div><h3>' + (recl.filtro === "pendientes" ? "Ningún reclamo pendiente" : "Sin reclamos aquí") + "</h3><p>Los reclamos del Libro de Reclamaciones aparecen en esta pantalla.</p></div>");
+    enlazarSeg("adReclFiltro", function (v) { recl.filtro = v; recl.pag = 1; render(); });
+    enlazarPaginador(cont, "recl", recl);
+    filasClicables(cont, function (k) { abrirReclamo(vis[+k]); });
+  }
+  function abrirReclamo(r) {
+    cerrarDrawer();
+    var pl = plazoReclamo(r);
+    function fila(k, v) { return "<div><dt>" + esc(k) + "</dt><dd>" + esc(v == null || v === "" ? "—" : String(v)) + "</dd></div>"; }
+    var bg = document.createElement("div");
+    bg.className = "ad-drawer-bg"; bg.id = "adDrawer";
+    bg.innerHTML =
+      '<aside class="ad-drawer" role="dialog" aria-modal="true" aria-labelledby="adDrTit">' +
+        '<header><div><span class="ad-sub">' + esc(r.tipo || "Reclamo") + '</span><h3 id="adDrTit">' + esc(r.codigo || "") + '</h3><div style="margin-top:8px"><span class="ad-plazo ' + pl[0] + '">' + esc(pl[1]) + "</span></div></div>" +
+          '<button class="ad-cerrar" id="adDrCerrar" aria-label="Cerrar">×</button></header>' +
+        '<div class="ad-drawer-cuerpo">' +
+          '<p class="ad-bloque-tit">Consumidor</p><dl class="ad-filas">' + fila("Nombre", ((r.nombres || "") + " " + (r.apellidos || "")).trim()) + fila("Documento", ((r.tipo_doc || "") + " " + (r.documento || "")).trim()) +
+            fila("Teléfono", r.telefono) + fila("Correo", r.email) + fila("Domicilio", r.domicilio) + (r.menor_edad ? fila("Apoderado", r.apoderado) : "") + "</dl>" +
+          '<p class="ad-bloque-tit">Bien contratado</p><dl class="ad-filas">' + fila("Tipo", r.bien) + fila("Monto reclamado", r.monto != null ? dinero(r.monto) : "") + fila("Descripción", r.descripcion) + "</dl>" +
+          '<p class="ad-bloque-tit">Detalle y pedido</p><div class="ad-texto-largo"><b>Detalle</b><p>' + esc(r.detalle || "—") + "</p><b>Pedido</b><p>" + esc(r.pedido || "—") + "</p></div>" +
+          '<p class="ad-bloque-tit">Fechas</p><dl class="ad-filas">' + fila("Registrado", fechaHora(r.creado_en)) + fila("Atendido", r.atendido_en ? fechaHora(r.atendido_en) + (r.atendido_por ? " · " + r.atendido_por : "") : "") + "</dl>" +
+        "</div><footer>" +
+          (r.atendido_en ? '<button class="btn btn-outline-dark btn-sm" id="adReclReabrir">Reabrir</button>' : '<button class="btn btn-primary btn-sm" id="adReclOk">Marcar como atendido</button>') +
+        "</footer></aside>";
+    document.body.appendChild(bg);
+    bg.addEventListener("click", function (e) { if (e.target === bg) cerrarDrawer(); });
+    $("adDrCerrar").addEventListener("click", cerrarDrawer);
+    $("adDrCerrar").focus();
+    if ($("adReclOk")) $("adReclOk").addEventListener("click", function () { marcarReclamo(r, true, this); });
+    if ($("adReclReabrir")) $("adReclReabrir").addEventListener("click", function () { marcarReclamo(r, false, this); });
+  }
+  async function marcarReclamo(r, atendido, btn) {
+    await accion(async function () {
+      await api("/rest/v1/rpc/reclamo_marcar", { method: "POST", body: JSON.stringify({ p_id: r.id, p_atendido: atendido }) });
+      IC.toast(atendido ? "Reclamo marcado como atendido." : "Reclamo reabierto.", "ok");
+      cerrarDrawer(); await cargar(); render();
+    }, btn, true);
+  }
+
   /* ======================= despachador ======================= */
   var TITULOS = {
     inicio: ["Dashboard", "Cómo va el negocio en el periodo elegido"],
@@ -1612,6 +1854,7 @@
     clientes: ["Clientes", "Toda tu cartera, con su estado y lo que ha movido"],
     ficha: ["Ficha 360° del cliente", "Todo sobre una persona en una sola pantalla"],
     ops: ["Operaciones", "Cada efectivización solicitada, para depositar y dar seguimiento"],
+    reclamos: ["Reclamos", "Libro de Reclamaciones: responde en máximo 15 días hábiles"],
     reportes: ["Reportes", "Resumen por periodo y descargas para Excel"],
     equipo: ["Equipo y accesos", "Quién entra al panel y qué puede hacer"],
     auditoria: ["Auditoría", "Historial de cambios registrado por el servidor"]
@@ -1621,6 +1864,7 @@
     graficos = [];
     if (vista !== "equipo" && eqReloj) { clearInterval(eqReloj); eqReloj = null; }
     $("adBadge").textContent = n;
+    if ($("adBadgeRecl")) { var nr = reclamosAbiertos().length; $("adBadgeRecl").textContent = nr; $("adBadgeRecl").classList.toggle("hidden", !nr); }
     $("adBadge").style.display = n ? "" : "none";
     document.querySelectorAll(".ad-tab").forEach(function (b) {
       var on = b.dataset.v === vista || (vista === "ficha" && b.dataset.v === "clientes");
@@ -1641,6 +1885,7 @@
     if (vista === "reportes") return vistaReportes(cont);
     if (vista === "equipo") return vistaEquipo(cont);
     if (vista === "auditoria") return vistaAuditoria(cont);
+    if (vista === "reclamos") return vistaReclamos(cont);
     return vistaOps(cont);
   }
 
@@ -1649,7 +1894,11 @@
     var consulta = esConsulta();
     $("adRolTag").textContent = esAdmin() ? "Administración" : NOMBRE_ROL[rol];
     $("adPillRol").classList.toggle("hidden", !consulta);
-    $("adPillRol").title = verFotos()
+    $("adPillRol").textContent = esVerificador() ? "Verificador" : "Solo lectura";
+    document.querySelectorAll(".ad-solo-revisa").forEach(function (x) { x.classList.toggle("hidden", !puedeRevisar()); });
+    $("adPillRol").title = esVerificador()
+      ? "Acceso Verificador: apruebas y rechazas identidades y tarjetas, ves fotos y datos de contacto, escribes notas y atiendes reclamos. No marcas depósitos ni descargas datos."
+      : verFotos()
       ? "Acceso Soporte: ves clientes, operaciones y las fotos del DNI, la selfie y las tarjetas, pero no puedes aprobar, cambiar ni descargar datos. Cuentas, celulares y correos se muestran ocultos."
       : "Acceso Consulta: ves clientes y operaciones, pero no puedes aprobar, cambiar ni descargar datos. Las fotos y lo sensible se muestran ocultos.";
     document.querySelectorAll(".ad-solo-admin").forEach(function (x) { x.classList.toggle("hidden", !esAdmin()); });

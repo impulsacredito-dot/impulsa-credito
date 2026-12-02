@@ -592,3 +592,63 @@
 .ad-btn-peligro:focus-visible{outline:2px solid #ef4444;outline-offset:2px;}
 .ad-borrar-lista{margin-top:8px;}
 #modalBg .btn-danger:disabled{opacity:.45;cursor:not-allowed;}
+
+/* =====================================================================
+   Diciembre 2026: Para hoy, Verificador, "Lo atiendo yo" y Reclamos
+   ===================================================================== */
+
+/* ---------- Para hoy (arriba del dashboard) ---------- */
+.ad-hoy{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;margin-bottom:16px;}
+.ad-hoy-item{display:flex;align-items:center;gap:12px;text-align:left;font:inherit;color:inherit;cursor:pointer;
+  background:#fff;border:1px solid var(--ad-borde,#e5ebe7);border-radius:14px;padding:14px 14px;transition:border-color .2s ease,box-shadow .2s ease,transform .2s ease;}
+.ad-hoy-item:hover{border-color:rgba(34,197,94,.45);box-shadow:0 12px 24px -20px rgba(22,163,74,.6);transform:translateY(-1px);}
+.ad-hoy-item:focus-visible{outline:2px solid var(--ad-verde,#22c55e);outline-offset:2px;}
+.ad-hoy-item .ic{flex:none;width:38px;height:38px;border-radius:12px;display:grid;place-items:center;background:#f1f5f3;color:#5b6b62;}
+.ad-hoy-item .ic svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;}
+.ad-hoy-item.alerta .ic{background:#fef3c7;color:#b45309;}
+.ad-hoy-item.urgente .ic{background:#fee2e2;color:#b91c1c;}
+.ad-hoy-item .txt{flex:1;min-width:0;display:grid;}
+.ad-hoy-item .tit{font-size:.72rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--ad-tenue,#6b7a72);}
+.ad-hoy-item b{font-size:1.35rem;font-weight:800;line-height:1.15;font-variant-numeric:tabular-nums;}
+.ad-hoy-item small{font-size:.74rem;color:var(--ad-tenue,#6b7a72);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.ad-hoy-item .chev{flex:none;width:16px;height:16px;fill:none;stroke:#9aa8a0;stroke-width:2;}
+
+/* gráficos vacíos más compactos y "Requiere atención" sin cortar textos */
+.ad-grafico .ad-grafico-vacio,#adGrafDash .ad-grafico-vacio{min-height:170px;}
+.ad-lista .txt b{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;}
+
+/* ---------- lista de control antes de aprobar ---------- */
+.ad-control{border:1px solid var(--ad-borde-2,#edf2ef);border-radius:12px;padding:10px 12px;margin:14px 0 0;display:grid;gap:6px;background:#fafcfb;}
+.ad-control legend{font-size:.72rem;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--ad-tenue,#6b7a72);padding:0 4px;}
+.ad-control label{display:flex;gap:8px;align-items:flex-start;font-size:.84rem;cursor:pointer;}
+.ad-control input{margin-top:3px;accent-color:#16a34a;}
+.ad-acciones .btn-primary:disabled{opacity:.45;cursor:not-allowed;}
+
+/* ---------- motivos y respuestas rápidas ---------- */
+.ad-motivos,.ad-plantillas{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;}
+.ad-motivo{font:inherit;font-size:.78rem;text-align:left;border:1px solid var(--ad-borde,#e5ebe7);background:#fff;border-radius:999px;padding:6px 11px;cursor:pointer;color:inherit;}
+.ad-motivo:hover{border-color:rgba(34,197,94,.5);}
+.ad-motivo.on{background:#f0fdf4;border-color:#22c55e;color:#15803d;font-weight:700;}
+
+/* ---------- Lo atiendo yo ---------- */
+.ad-atiende-fila{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:6px;}
+.ad-atiende{display:inline-flex;align-items:center;gap:6px;font-size:.72rem;font-weight:700;border-radius:999px;padding:4px 10px;background:#eef2ff;color:#3730a3;}
+.ad-atiende::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor;opacity:.7;}
+.ad-atiende.mio{background:#f0fdf4;color:#15803d;}
+.ad-btn-mini{padding:4px 10px !important;font-size:.74rem !important;border-radius:999px !important;}
+
+/* ---------- Reclamos ---------- */
+.ad-plazo{display:inline-block;font-size:.72rem;font-weight:700;border-radius:999px;padding:4px 10px;white-space:nowrap;}
+.ad-plazo.ok{background:#f0fdf4;color:#15803d;}
+.ad-plazo.info{background:#eff6ff;color:#1d4ed8;}
+.ad-plazo.warn{background:#fef3c7;color:#92400e;}
+.ad-plazo.err{background:#fee2e2;color:#b91c1c;}
+.ad-texto-largo{display:grid;gap:4px;font-size:.86rem;}
+.ad-texto-largo b{font-size:.74rem;color:var(--ad-tenue,#6b7a72);text-transform:uppercase;letter-spacing:.05em;margin-top:6px;}
+.ad-texto-largo p{margin:0;white-space:pre-wrap;}
+
+/* ---------- Equipo: cuatro tipos de acceso ---------- */
+.ad-roles.cuatro{grid-template-columns:repeat(4,minmax(0,1fr));}
+@media (max-width:1200px){ .ad-roles.cuatro{grid-template-columns:repeat(2,minmax(0,1fr));} }
+@media (max-width:700px){ .ad-roles.cuatro{grid-template-columns:1fr;} .ad-hoy{grid-template-columns:1fr 1fr;} }
+@media (max-width:560px){ .ad-hoy{gap:8px;} .ad-hoy-item{padding:11px;gap:10px;} .ad-hoy-item small,.ad-hoy-item .chev{display:none;} .ad-hoy-item .ic{width:32px;height:32px;border-radius:10px;} .ad-hoy-item .tit{font-size:.64rem;} .ad-hoy-item b{font-size:1.2rem;} }
