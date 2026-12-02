@@ -1,0 +1,141 @@
+=====================================================================
+IMPULSA CRÉDITO — Asistente de WhatsApp con IA (función "whatsapp-bot")
+=====================================================================
+
+QUÉ HACE
+  Cuando un cliente escribe a tu WhatsApp y no hay nadie del equipo,
+  el asistente responde con la información de impulsacredito.com:
+  qué es la efectivización, la comisión de 1%, los montos, los
+  requisitos, el horario y cómo registrarse. Si el cliente pide una
+  persona, tiene un problema con un pago o pregunta algo que el
+  asistente no sabe, le avisa que un asesor seguirá y deja el chat
+  marcado para el equipo.
+
+QUÉ NO HACE (a propósito)
+  · No ve cuentas, operaciones, fotos ni pagos de nadie.
+  · No envía links de pago ni confirma depósitos.
+  · Nunca pide claves, CVV ni el número completo de la tarjeta.
+
+CUÁNDO CONTESTA (tabla wa_config en Supabase)
+  · modo = fuera_de_horario (recomendado): de noche, domingos y fuera
+    de 10:00 a. m. a 7:00 p. m. En horario responde tu equipo.
+  · modo = siempre: a toda hora, salvo en los chats donde alguien del
+    equipo respondió en las últimas horas (pausa_tras_humano_horas).
+  · bot_activo = false lo apaga por completo.
+  Los feriados no están incluidos: ese día puedes poner modo = siempre.
+
+ARCHIVOS
+  index.ts   recibe los avisos de WhatsApp y llama a Claude
+  bot.ts     las reglas: cuándo contestar y qué sabe del negocio
+             (si cambias la comisión, los montos o el horario en la
+             web, cámbialos también en la parte INSTRUCCIONES)
+  ../../../supabase-whatsapp-bot.sql   las tablas y permisos
+
+---------------------------------------------------------------------
+ANTES DE EMPEZAR: ¿QUÉ NÚMERO USARÁ EL ASISTENTE?
+---------------------------------------------------------------------
+  El asistente usa la API oficial de WhatsApp de Meta (WhatsApp Cloud
+  API). Tienes tres caminos:
+
+  A) PROBAR GRATIS: Meta te da un número de prueba y puedes escribirle
+     desde hasta 5 celulares tuyos. Ideal para ver cómo responde.
+
+  B) TU NÚMERO ACTUAL (983 808 849) SIN PERDER LA APP: se llama
+     "coexistencia". Tu equipo sigue usando WhatsApp Business en el
+     celular y el asistente responde cuando ustedes no están; cuando
+     alguien del equipo contesta, el asistente se calla en ese chat.
+     Meta la activa a través de un proveedor oficial (por ejemplo
+     360dialog o Wati). Revisa con el proveedor que esté disponible
+     para Perú; si su forma de enviar mensajes es distinta, avísame y
+     ajusto index.ts.
+
+  C) UN NÚMERO NUEVO solo para el asistente.
+
+---------------------------------------------------------------------
+PASO 1 · Tablas en Supabase (una sola vez)
+---------------------------------------------------------------------
+  Supabase → SQL Editor → New query → pega supabase-whatsapp-bot.sql
+  → Run. Al final debe decir: tablas = 3 y config = 1.
+
+---------------------------------------------------------------------
+PASO 2 · Llave de Claude
+---------------------------------------------------------------------
+  1. Entra a console.anthropic.com con tu cuenta.
+  2. Settings → Billing: agrega saldo (con US$ 10 alcanza para empezar).
+  3. Settings → API keys → Create key. Cópiala: se muestra una vez.
+  4. Guárdala solo en Supabase (paso 4). Nunca en la web ni en GitHub.
+
+---------------------------------------------------------------------
+PASO 3 · App de WhatsApp en Meta
+---------------------------------------------------------------------
+  1. developers.facebook.com → My Apps → Create app → tipo "Business"
+     → elige tu cuenta comercial de Meta (Business Manager).
+  2. Agrega el producto WhatsApp. En "API Setup" verás:
+       · Phone number ID           -> WHATSAPP_PHONE_NUMBER_ID
+       · un token temporal (dura 24 h; sirve solo para probar)
+  3. Token permanente: Business Settings → Users → System users →
+     Add (rol Admin) → Generate token → elige tu app y los permisos
+     whatsapp_business_messaging y whatsapp_business_management.
+                                    -> WHATSAPP_TOKEN
+  4. App settings → Basic → App secret (Show) -> WHATSAPP_APP_SECRET
+  5. Inventa una frase larga cualquiera, por ejemplo
+     impulsa-bot-2026-mi-frase-secreta    -> WHATSAPP_VERIFY_TOKEN
+
+---------------------------------------------------------------------
+PASO 4 · Subir la función a Supabase
+---------------------------------------------------------------------
+  1. Supabase → Edge Functions → Deploy a new function → Via Editor.
+  2. Nombre: whatsapp-bot. Crea dos archivos con el contenido de
+     index.ts y bot.ts de esta carpeta. Deploy.
+  3. En la configuración de la función, DESACTIVA "Enforce JWT
+     verification" (Meta no envía esa llave; la seguridad la da la
+     firma de Meta que revisa el código).
+  4. Edge Functions → Secrets → agrega:
+       ANTHROPIC_API_KEY          (paso 2)
+       WHATSAPP_TOKEN             (paso 3.3)
+       WHATSAPP_PHONE_NUMBER_ID   (paso 3.2)
+       WHATSAPP_APP_SECRET        (paso 3.4)
+       WHATSAPP_VERIFY_TOKEN      (paso 3.5)
+     SUPABASE_URL y SUPABASE_SERVICE_ROLE_KEY ya los pone Supabase.
+
+---------------------------------------------------------------------
+PASO 5 · Conectar WhatsApp con la función
+---------------------------------------------------------------------
+  1. En tu app de Meta → WhatsApp → Configuration → Webhook → Edit:
+       Callback URL:  https://TU-PROYECTO.supabase.co/functions/v1/whatsapp-bot
+       Verify token:  la frase del paso 3.5
+     Pulsa Verify and save. Si sale error, revisa que la frase sea
+     idéntica y que el paso 4.3 esté hecho.
+  2. Webhook fields → Subscribe en "messages". Si usas coexistencia
+     (camino B), suscribe también "smb_message_echoes": así el
+     asistente sabe cuándo respondió tu equipo.
+
+---------------------------------------------------------------------
+PASO 6 · Probar
+---------------------------------------------------------------------
+  1. En Supabase → Table Editor → wa_config pon modo = siempre.
+  2. Escribe "hola" al número desde tu celular. En segundos debe
+     llegar la respuesta.
+  3. Prueba también: "quiero hablar con una persona", "¿cuál es la
+     comisión?", "te paso mi número de tarjeta".
+  4. Revisa la conversación en Table Editor → wa_mensajes.
+  5. Vuelve a poner modo = fuera_de_horario.
+  Si no responde: Edge Functions → whatsapp-bot → Logs.
+
+---------------------------------------------------------------------
+EL DÍA A DÍA
+---------------------------------------------------------------------
+  · Chats que esperan a un asesor: Table Editor → wa_conversaciones,
+    filtra requiere_humano = true. Al responder desde la app (camino
+    B) se desmarcan solos. Si no, desmárcalo a mano.
+  · Apagar el asistente: wa_config → bot_activo = false.
+  · Borrar mensajes de más de 90 días: SQL Editor →
+    select public.wa_limpiar();
+
+COSTOS APROXIMADOS (verifícalos en las páginas de Meta y Anthropic)
+  · Claude: cada respuesta cuesta centavos de dólar; el saldo se
+    consume solo cuando el asistente responde.
+  · WhatsApp: responder a un cliente que te escribió primero (dentro
+    de 24 horas) figuraba como gratis en Perú; Meta cambió reglas en
+    octubre de 2026, así que revisa tu panel de facturación de Meta.
+=====================================================================
