@@ -170,7 +170,7 @@
                history: [] };
     });
     u.notifications = (avisos || []).map(function (a) {
-      return { id: "av" + a.id, remoteId: a.id, title: a.titulo, text: a.texto || "",
+      return { id: "av" + a.id, remoteId: a.id, title: a.titulo, text: a.texto || "", tipo: a.tipo || "info",
                at: new Date(a.creado_en).getTime(), read: !!a.leido };
     });
 
@@ -443,7 +443,7 @@
         var av = await api("/rest/v1/avisos?user_id=eq." + sesion.user.id + "&order=creado_en.desc&select=*", { headers: cab() });
         var antes = (perfil.notifications || []).length;
         perfil.notifications = (av || []).map(function (a) {
-          return { id: "av" + a.id, remoteId: a.id, title: a.titulo, text: a.texto || "", at: new Date(a.creado_en).getTime(), read: !!a.leido };
+          return { id: "av" + a.id, remoteId: a.id, title: a.titulo, text: a.texto || "", tipo: a.tipo || "info", at: new Date(a.creado_en).getTime(), read: !!a.leido };
         });
         return perfil.notifications.length - antes;
       } catch (e) { return 0; }

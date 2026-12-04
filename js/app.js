@@ -162,18 +162,75 @@
   sidebar.addEventListener("click", function (e) { if (e.target.closest("a")) setMenu(false); });
   window.addEventListener("resize", function () { if (window.innerWidth > 820) setMenu(false); });
   document.addEventListener("keydown", function (e) { if (e.key === "Escape") setMenu(false); });
+  /* ---------- notificaciones: panel ordenado bajo la campana ---------- */
+  function tipoAviso(n) {
+    if (n.tipo === "ok" || n.tipo === "alerta") return n.tipo;
+    var t = String(n.title || "").toLowerCase();
+    return /rechaz|cancel|no pudimos/.test(t) ? "alerta" : /verific|realiz|aprob|deposit|lista|habilit/.test(t) ? "ok" : "info";
+  }
+  function destinoAviso(n) {
+    var t = (String(n.title || "") + " " + String(n.text || "")).toLowerCase();
+    if (/tarjeta/.test(t)) return "#/tarjetas";
+    if (/identidad|documento|dni|selfie/.test(t)) return "#/identificacion";
+    if (/operaci|dep[oó]sit|comprobante|whatsapp/.test(t)) return "#/historial";
+    return "";
+  }
+  function haceCuanto(ms) {
+    var s = (Date.now() - ms) / 1000;
+    if (s < 60) return "Ahora";
+    if (s < 3600) return "Hace " + Math.floor(s / 60) + " min";
+    if (s < 86400) return "Hace " + Math.floor(s / 3600) + " h";
+    var d = Math.floor(s / 86400);
+    if (d === 1) return "Ayer";
+    if (d < 7) return "Hace " + d + " días";
+    return new Date(ms).toLocaleDateString("es-PE", { day: "numeric", month: "short" });
+  }
+  var ICO_AVISO = { ok: "check", alerta: "x", info: "info" };
+  function cerrarAvisos() {
+    var p = document.getElementById("notifPop"); if (!p) return;
+    p.remove(); document.getElementById("bellBtn").setAttribute("aria-expanded", "false");
+    document.removeEventListener("click", fueraDeAvisos, true);
+  }
+  function fueraDeAvisos(e) {
+    var p = document.getElementById("notifPop");
+    if (p && !p.contains(e.target) && !document.getElementById("bellBtn").contains(e.target)) cerrarAvisos();
+  }
   document.getElementById("bellBtn").addEventListener("click", function () {
+    if (document.getElementById("notifPop")) { cerrarAvisos(); return; }
     refreshUser();
     var list = (user.notifications || []).slice().sort(function (a, b) { return b.at - a.at; });
-    IC.modal({
-      title: "Notificaciones",
-      html: list.length ? list.map(function (n) { return '<div class="notif-item"><b>' + esc(n.title) + "</b>" + esc(n.text) + '<br><span>' + IC.fmtDateTime(n.at) + "</span></div>"; }).join("") : "<p>No tienes notificaciones.</p>",
-      actions: [{ label: "Cerrar", cls: "btn-outline-dark" }]
-    });
+    var nuevas = list.filter(function (n) { return !n.read; }).length;
+    var pop = document.createElement("div");
+    pop.className = "notif-pop"; pop.id = "notifPop";
+    pop.setAttribute("role", "dialog"); pop.setAttribute("aria-label", "Notificaciones");
+    pop.innerHTML =
+      '<div class="notif-cab"><div><b>Notificaciones</b>' + (nuevas ? '<span class="notif-nuevas">' + nuevas + (nuevas === 1 ? " nueva" : " nuevas") + "</span>" : "") + "</div>" +
+        '<button type="button" class="notif-x" aria-label="Cerrar">' + ic("x", 16) + "</button></div>" +
+      (list.length
+        ? '<div class="notif-lista">' + list.map(function (n) {
+            var tipo = tipoAviso(n), ir = destinoAviso(n);
+            return (ir ? '<a href="' + ir + '"' : "<div") + ' class="notif ' + tipo + (n.read ? "" : " nueva") + '">' +
+              '<span class="notif-ic">' + ic(ICO_AVISO[tipo], 15) + "</span>" +
+              '<span class="notif-txt"><b>' + esc(n.title) + "</b><span>" + esc(n.text) + "</span><small>" + esc(haceCuanto(n.at)) + "</small></span>" +
+              (n.read ? "" : '<i class="notif-punto" aria-label="Nueva"></i>') + (ir ? "</a>" : "</div>");
+          }).join("") + "</div>"
+        : '<div class="notif-vacio"><span>' + ic("check", 20) + "</span><b>Todo al día</b><p>Aquí te avisaremos cuando revisemos tu identidad, tus tarjetas o hagamos un depósito.</p></div>");
+    document.body.appendChild(pop);
+    // se abre justo debajo de la campana
+    var rb = document.getElementById("bellBtn").getBoundingClientRect();
+    pop.style.top = Math.round(rb.bottom + 10) + "px";
+    if (window.innerWidth > 560) pop.style.right = Math.max(12, Math.round(window.innerWidth - rb.right)) + "px";
+    document.getElementById("bellBtn").setAttribute("aria-expanded", "true");
+    pop.querySelector(".notif-x").addEventListener("click", cerrarAvisos);
+    pop.querySelectorAll("a.notif").forEach(function (a) { a.addEventListener("click", cerrarAvisos); });
+    pop.addEventListener("keydown", function (e) { if (e.key === "Escape") { cerrarAvisos(); document.getElementById("bellBtn").focus(); } });
+    setTimeout(function () { document.addEventListener("click", fueraDeAvisos, true); }, 0);
+    pop.querySelector(".notif-x").focus();
     if (NUBE) { IC.cloud.marcarAvisosLeidos(); (user.notifications || []).forEach(function (n) { n.read = true; }); }
     else { IC.auth.update(function (u) { (u.notifications || []).forEach(function (n) { n.read = true; }); }); }
     renderShell();
   });
+  window.addEventListener("hashchange", cerrarAvisos);
   function notify(title, text) {
     var n = { id: IC.uid("n"), title: title, text: text, at: Date.now(), read: false };
     if (NUBE) { user.notifications = user.notifications || []; user.notifications.push(n); }

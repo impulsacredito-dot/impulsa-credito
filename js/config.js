@@ -457,8 +457,8 @@ var SITE_CONFIG = {
      Pega el enlace completo de cada perfil. Vacío = no se muestra.
   --------------------------------------------------------------- */
   social: {
-    tiktok: "",
-    youtube: "",
+    tiktok: "https://www.tiktok.com/@impulsacredito",
+    youtube: "https://www.youtube.com/@ImpulsaCredito",
     instagram: "",
     facebook: ""
   },

@@ -107,7 +107,7 @@
       resp: function () { return "Escríbeme el monto que quieres efectivizar (por ejemplo <b>3000</b>) y te digo cuánto recibes."; }, sigue: [] }
   ];
   var porId = {}; TEMAS.forEach(function (t) { porId[t.id] = t; });
-  var INICIO = ["comision", "montos", "tiempo", "requisitos", "seguro", "asesoria", "beneficios", "asesor"];
+  var INICIO = ["comision", "simular", "requisitos", "seguro"];
 
   /* entiende montos escritos de muchas formas: 3000, 3,000, S/ 3 000, 3k, 3 mil */
   function leerMonto(t) {
@@ -154,16 +154,21 @@
     ".icb-globo{position:fixed;right:88px;bottom:104px;z-index:301;max-width:230px;background:#fff;color:#0f1512;border-radius:14px 14px 4px 14px;padding:10px 30px 10px 12px;" +
       "font:600 .82rem/1.4 Montserrat,system-ui,sans-serif;box-shadow:0 12px 30px -10px rgba(11,15,13,.35);border:1px solid #e6ece8;cursor:pointer;animation:icbEntra .35s ease;}" +
     ".icb-globo button{position:absolute;top:4px;right:6px;border:0;background:none;font-size:1rem;cursor:pointer;color:#8a978f;line-height:1;}" +
-    ".icb-panel{position:fixed;right:24px;bottom:96px;z-index:302;width:370px;max-width:calc(100vw - 32px);height:min(560px,calc(100vh - 130px));display:flex;flex-direction:column;" +
+    ".icb-panel{position:fixed;right:24px;bottom:96px;z-index:302;width:350px;max-width:calc(100vw - 32px);height:min(520px,calc(100vh - 130px));display:flex;flex-direction:column;" +
       "background:#fff;border-radius:20px;box-shadow:0 30px 60px -20px rgba(11,15,13,.45);border:1px solid #e6ece8;overflow:hidden;font-family:Montserrat,system-ui,sans-serif;animation:icbEntra .25s ease;}" +
+    ".icb-panel[hidden]{display:none !important;}" +
     "@keyframes icbEntra{from{opacity:0;transform:translateY(10px);}to{opacity:1;transform:none;}}" +
-    ".icb-cab{display:flex;align-items:center;gap:10px;padding:14px 14px 14px 16px;background:#0f1512;color:#fff;}" +
-    ".icb-cab img{width:36px;height:36px;border-radius:10px;background:#1b241f;padding:4px;object-fit:contain;}" +
-    ".icb-cab div{flex:1;min-width:0;}.icb-cab b{display:block;font-size:.92rem;}" +
-    ".icb-cab small{font-size:.72rem;color:#9fb3a8;display:flex;align-items:center;gap:6px;}" +
-    ".icb-cab small i{width:7px;height:7px;border-radius:50%;background:#22c55e;display:inline-block;}" +
-    ".icb-cerrar{border:0;background:rgba(255,255,255,.08);color:#fff;width:32px;height:32px;border-radius:50%;cursor:pointer;font-size:1.1rem;}" +
-    ".icb-cuerpo{flex:1;overflow-y:auto;padding:16px;background:#f5f8f6;display:flex;flex-direction:column;gap:10px;}" +
+    ".icb-cab{display:flex;align-items:center;gap:10px;padding:12px 12px 12px 14px;background:#fff;border-bottom:1px solid #eef2ef;}" +
+    ".icb-cab img{width:32px;height:32px;border-radius:9px;background:#f0fdf4;padding:5px;object-fit:contain;}" +
+    ".icb-cab div{flex:1;min-width:0;}.icb-cab b{display:block;font-size:.9rem;color:#0f1512;}" +
+    ".icb-cab small{font-size:.7rem;color:#6b7a72;display:flex;align-items:center;gap:5px;}" +
+    ".icb-cab small i{width:6px;height:6px;border-radius:50%;background:#22c55e;display:inline-block;}" +
+    ".icb-accion{width:34px;height:34px;border-radius:50%;border:1px solid #e6ece8;background:#fff;color:#55635b;cursor:pointer;display:grid;place-items:center;flex:none;text-decoration:none;transition:background .15s,color .15s,border-color .15s;}" +
+    ".icb-accion:hover{background:#f5f8f6;color:#0f1512;}" +
+    ".icb-accion.wa{color:#128c7e;}.icb-accion.wa:hover{background:#ecfdf5;border-color:#bbf7d0;}" +
+    ".icb-accion:focus-visible{outline:2px solid #22c55e;outline-offset:2px;}" +
+    ".icb-accion svg{width:17px;height:17px;}" +
+    ".icb-cuerpo{flex:1;overflow-y:auto;padding:14px;background:#f7f9f8;display:flex;flex-direction:column;gap:10px;}" +
     ".icb-msg{max-width:88%;padding:10px 13px;border-radius:16px;font-size:.84rem;line-height:1.5;word-wrap:break-word;}" +
     ".icb-msg.bot{background:#fff;color:#1d2a23;border:1px solid #e6ece8;border-bottom-left-radius:5px;align-self:flex-start;}" +
     ".icb-msg.yo{background:#16a34a;color:#fff;border-bottom-right-radius:5px;align-self:flex-end;}" +
@@ -174,8 +179,8 @@
     ".icb-calc{display:grid;grid-template-columns:1fr auto;gap:4px 10px;margin:8px 0;padding:10px 12px;border-radius:12px;background:#f0fdf4;border:1px solid #bbf7d0;font-size:.82rem;}" +
     ".icb-verde{color:#15803d;font-size:.95rem;}" +
     ".icb-chips{display:flex;flex-wrap:wrap;gap:6px;align-self:flex-start;}" +
-    ".icb-chip{border:1px solid #bbf7d0;background:#fff;color:#15803d;font:700 .76rem Montserrat,system-ui,sans-serif;padding:7px 11px;border-radius:999px;cursor:pointer;}" +
-    ".icb-chip:hover{background:#f0fdf4;border-color:#22c55e;}" +
+    ".icb-chip{border:1px solid #e1e8e3;background:#fff;color:#1d2a23;font:600 .74rem Montserrat,system-ui,sans-serif;padding:6px 11px;border-radius:999px;cursor:pointer;transition:border-color .15s,color .15s;}" +
+    ".icb-chip:hover{border-color:#22c55e;color:#15803d;}" +
     ".icb-escribe{align-self:flex-start;background:#fff;border:1px solid #e6ece8;border-radius:16px;padding:10px 14px;display:flex;gap:4px;}" +
     ".icb-escribe i{width:6px;height:6px;border-radius:50%;background:#93a19a;animation:icbPunto 1s infinite;}" +
     ".icb-escribe i:nth-child(2){animation-delay:.15s;}.icb-escribe i:nth-child(3){animation-delay:.3s;}" +
@@ -184,15 +189,17 @@
     ".icb-pie input{flex:1;min-width:0;border:1px solid #dfe6e1;border-radius:999px;padding:10px 14px;font:500 .86rem Montserrat,system-ui,sans-serif;outline:none;}" +
     ".icb-pie input:focus{border-color:#22c55e;box-shadow:0 0 0 3px rgba(34,197,94,.15);}" +
     ".icb-pie button{width:42px;height:42px;border-radius:50%;border:0;background:#16a34a;color:#fff;cursor:pointer;display:grid;place-items:center;flex:none;}" +
-    ".icb-aviso{font-size:.68rem;color:#93a19a;text-align:center;padding:0 12px 8px;background:#fff;}" +
+    ".icb-aviso{font-size:.64rem;color:#a3b0a9;text-align:center;padding:0 12px 8px;background:#fff;}" +
     "@media (max-width:560px){.icb-boton{right:20px;bottom:92px;width:48px;height:48px;}" +
       ".icb-globo{right:76px;bottom:98px;max-width:190px;}" +
-      ".icb-panel{right:8px;left:8px;bottom:8px;width:auto;max-width:none;height:min(78vh,620px);}}" +
+      ".icb-panel{right:8px;left:8px;bottom:8px;width:auto;max-width:none;height:min(72vh,560px);}}" +
     "@media (prefers-reduced-motion:reduce){.icb-panel,.icb-globo{animation:none;}.icb-escribe i{animation:none;}}" +
     "@media print{.icb-boton,.icb-globo,.icb-panel{display:none !important;}}";
   var st = document.createElement("style"); st.textContent = css; document.head.appendChild(st);
 
   var ICONO = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 11.6c0 4-3.8 7.2-8.5 7.2-1 0-2-.15-2.9-.42L4 20l1.5-3.4C4.1 15.3 3.5 13.5 3.5 11.6c0-4 3.8-7.2 8.5-7.2s8.5 3.2 8.5 7.2z"/><path d="M8.5 11.5h.01M12 11.5h.01M15.5 11.5h.01" stroke-width="2.6"/></svg>';
+  var WA_ICO = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2C6.48 2 2 6.48 2 12c0 1.85.5 3.58 1.36 5.07L2 22l5.05-1.32A9.94 9.94 0 0 0 12 22c5.52 0 10-4.48 10-10S17.52 2 12 2zm5.2 14.06c-.22.62-1.28 1.18-1.77 1.23-.47.05-.91.22-3.07-.64-2.6-1.02-4.24-3.68-4.37-3.85-.13-.17-1.04-1.38-1.04-2.64s.66-1.87.9-2.13c.23-.25.5-.32.67-.32h.48c.15 0 .36-.06.56.43.22.5.73 1.75.8 1.88.06.13.1.28.02.45-.08.17-.13.28-.25.43l-.38.44c-.13.13-.26.27-.11.52.15.25.65 1.07 1.4 1.74.96.85 1.77 1.12 2.02 1.24.25.13.4.11.54-.06.15-.17.62-.72.79-.97.17-.25.33-.21.56-.13.23.08 1.45.69 1.7.81.25.13.41.19.48.29.06.11.06.6-.16 1.22z"/></svg>';
+  var CERRAR = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>';
   var ENVIAR = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h15M13 6l6 6-6 6"/></svg>';
 
   /* ---------- botón y globo de bienvenida ---------- */
@@ -226,13 +233,14 @@
     var punto = boton.querySelector(".icb-punto"); if (punto) punto.remove();
     if (panel) { panel.hidden = false; boton.setAttribute("aria-expanded", "true"); campo.focus(); return; }
     panel = document.createElement("div");
-    panel.className = "icb-panel"; panel.setAttribute("role", "dialog"); panel.setAttribute("aria-label", "Asistente de Impulsa Crédito");
+    panel.className = "icb-panel"; panel.setAttribute("role", "dialog"); panel.setAttribute("aria-label", "Asistente");
     panel.innerHTML =
-      '<div class="icb-cab"><img src="' + esc(raiz + ((CFG.brand && CFG.brand.icon) || "assets/logo-icon.png")) + '" alt=""><div><b>Asistente de ' + esc((CFG.brand && CFG.brand.name) || "Impulsa Crédito") +
-        '</b><small><i></i>Responde al instante</small></div><button type="button" class="icb-cerrar" aria-label="Cerrar el asistente">×</button></div>' +
+      '<div class="icb-cab"><img src="' + esc(raiz + ((CFG.brand && (CFG.brand.iconDark || CFG.brand.icon)) || "assets/logo-icon-dark.png")) + '" alt=""><div><b>Asistente</b><small><i></i>En línea</small></div>' +
+        '<a class="icb-accion wa" target="_blank" rel="noopener" href="' + esc(wa(C.defaultMessage)) + '" title="Hablar con un asesor por WhatsApp" aria-label="Hablar con un asesor por WhatsApp">' + WA_ICO + "</a>" +
+        '<button type="button" class="icb-accion icb-cerrar" title="Cerrar" aria-label="Cerrar el asistente">' + CERRAR + "</button></div>" +
       '<div class="icb-cuerpo" aria-live="polite"></div>' +
       '<form class="icb-pie" autocomplete="off"><input type="text" maxlength="300" placeholder="Escribe tu pregunta…" aria-label="Escribe tu pregunta"><button type="submit" aria-label="Enviar">' + ENVIAR + "</button></form>" +
-      '<div class="icb-aviso">Asistente automático. Para tu operación, te atiende una persona por WhatsApp.</div>';
+      '<div class="icb-aviso">Respuestas automáticas · para operar te atiende una persona</div>';
     document.body.appendChild(panel);
     cuerpo = panel.querySelector(".icb-cuerpo"); campo = panel.querySelector("input");
     panel.querySelector(".icb-cerrar").addEventListener("click", cerrar);
@@ -245,7 +253,7 @@
     boton.setAttribute("aria-expanded", "true");
     if (!empezado) {
       empezado = true;
-      decir("¡Hola! 👋 Soy el asistente de <b>" + esc((CFG.brand && CFG.brand.name) || "Impulsa Crédito") + "</b>. Te ayudo con tus dudas sobre efectivizar tu tarjeta de crédito y la asesoría de préstamos.<br><br>También puedo calcular cuánto recibes: escríbeme un monto, por ejemplo <b>5000</b>.", INICIO, 0);
+      decir("¡Hola! 👋 ¿En qué te ayudo?<br><span class=\"icb-sub\">Pregúntame lo que quieras o escribe un monto (ej. <b>5000</b>) y te digo cuánto recibes.</span>", INICIO, 0);
       evento("chatbot_abierto", { pagina: location.pathname });
     }
     setTimeout(function () { campo.focus(); }, 60);
@@ -282,6 +290,6 @@
     burbuja(esc(texto), "yo");
     var r = id ? { html: porId[id].resp(), sigue: porId[id].sigue, tema: id } : entender(texto);
     evento("chatbot_pregunta", { tema: r.tema });
-    decir(r.html, (r.sigue || []).concat(r.tema !== "asesor" && r.sigue && r.sigue.indexOf("asesor") < 0 ? ["asesor"] : []));
+    decir(r.html, (r.sigue || []).filter(function (s) { return s !== "asesor"; }).slice(0, 2));
   }
 })();
