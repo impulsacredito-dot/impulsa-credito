@@ -22,9 +22,9 @@ var SITE_CONFIG = {
      1. INFORMACIÓN GENERAL DEL SITIO (pestaña del navegador, SEO)
   --------------------------------------------------------------- */
   meta: {
-    title: "Impulsa Crédito — Efectiviza tu tarjeta de crédito el mismo día",
+    title: "Efectiviza tu tarjeta de crédito al 1% | Impulsa Crédito",
     // máximo ~160 caracteres: Google corta lo que pase de ahí
-    description: "Efectiviza la línea de tu tarjeta de crédito con 1% de comisión y recibe el dinero en tu cuenta el mismo día. Además, asesoría gratis para conseguir tu préstamo."
+    description: "Convierte la línea de tu tarjeta de crédito en efectivo con 1% de comisión y recíbelo el mismo día. 100% digital, en Perú. Asesoría de préstamos gratis."
   },
 
   /* ---------------------------------------------------------------

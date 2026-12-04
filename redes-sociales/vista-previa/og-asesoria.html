@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<!-- Imagen de vista previa al compartir el enlace (1200 x 630). Todo lo importante va en el cuadrado central: WhatsApp recorta ese centro.
+     Para regenerarla: abrir en Edge/Chrome a 1200x630 y guardar como JPG con NOMBRE NUEVO en /assets (la caché guarda las imágenes 1 día). -->
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@500;600;700;800;900&display=block" rel="stylesheet">
+<style>
+  *{margin:0;padding:0;box-sizing:border-box;}
+  html,body{width:1200px;height:630px;overflow:hidden;background:#060907;}
+  body{font-family:"Montserrat",system-ui,sans-serif;color:#fff;position:relative;}
+  /* fondo: luz verde de la marca y una cuadrícula muy suave */
+  .fondo{position:absolute;inset:0;
+    background:
+      radial-gradient(520px 340px at 50% 30%, rgba(34,197,94,.30), rgba(34,197,94,0) 70%),
+      radial-gradient(420px 380px at 0% 100%, rgba(22,163,74,.22), rgba(22,163,74,0) 70%),
+      radial-gradient(420px 380px at 100% 100%, rgba(22,163,74,.22), rgba(22,163,74,0) 70%),
+      linear-gradient(180deg,#0b120e 0%, #060907 100%);}
+  .rejilla{position:absolute;inset:0;opacity:.07;
+    background-image:linear-gradient(#fff 1px,transparent 1px),linear-gradient(90deg,#fff 1px,transparent 1px);
+    background-size:60px 60px;
+    -webkit-mask-image:radial-gradient(600px 420px at 50% 45%, #000 30%, transparent 80%);}
+  /* adornos a los costados (solo se ven en la vista grande) */
+  .barras{position:absolute;bottom:0;display:flex;align-items:flex-end;gap:14px;opacity:.16;}
+  .barras i{display:block;width:34px;border-radius:8px 8px 0 0;background:linear-gradient(180deg,#22c55e,rgba(34,197,94,0));}
+  .barras.izq{left:46px;} .barras.der{right:46px;}
+  /* centro: todo lo importante cabe en el cuadrado central (lo que muestra WhatsApp en pequeño) */
+  .centro{position:absolute;left:50%;top:0;width:600px;height:630px;transform:translateX(-50%);
+    display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;}
+  .logo{width:560px;height:150px;overflow:hidden;position:relative;margin-bottom:34px;}
+  .logo img{position:absolute;width:614px;left:-30px;top:-34px;}
+  h1{font-size:40px;line-height:1.18;font-weight:800;letter-spacing:-.02em;}
+  h1 .verde{display:inline-block;margin-top:10px;font-size:.88em;padding:4px 18px 8px;border-radius:14px;background:#22c55e;color:#06140b;}
+  .chips{display:flex;gap:10px;margin-top:34px;width:max-content;flex-wrap:nowrap;}
+  .chip{display:flex;align-items:center;gap:7px;white-space:nowrap;padding:10px 14px;border-radius:999px;font-size:17px;font-weight:700;
+    background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.16);color:#e7f2ec;}
+  .chip b{color:#4ade80;font-weight:800;}
+  .chip svg{width:18px;height:18px;flex:none;}
+</style>
+</head>
+<body>
+  <div class="fondo"></div>
+  <div class="rejilla"></div>
+  <div class="barras izq"><i style="height:90px"></i><i style="height:150px"></i><i style="height:120px"></i><i style="height:210px"></i></div>
+  <div class="barras der"><i style="height:210px"></i><i style="height:130px"></i><i style="height:170px"></i><i style="height:100px"></i></div>
+  <div class="centro">
+    <div class="logo"><img src="../../assets/logo.png" alt=""></div>
+    <h1>Te ayudamos a conseguir<br><span class="verde">tu préstamo</span></h1>
+    <div class="chips">
+      <span class="chip">Asesoría <b>gratis</b></span>
+      <span class="chip">Personas y negocios</span>
+      <span class="chip">100% por WhatsApp</span>
+    </div>
+  </div>
+</body>
+</html>
