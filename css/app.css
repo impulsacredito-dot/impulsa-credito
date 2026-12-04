@@ -612,8 +612,8 @@ button{font-family:inherit;}
     row-gap:12px;
     padding:16px;
   }
-  /* el texto ocupa la fila junto al número */
-  .todo-item > div:not(.num){flex:1 1 auto;min-width:0;}
+  /* el texto ocupa la fila junto al número (base 0: así no salta a otra línea) */
+  .todo-item > div:not(.num){flex:1 1 0;min-width:0;}
   /* el botón baja a su propia fila, a lo ancho y sin recortes */
   .todo-item > a,
   .todo-item > button{
@@ -707,8 +707,8 @@ button{font-family:inherit;}
 @keyframes icSpin{to{transform:rotate(360deg);}}
 .sin-foto{font-size:.78rem;color:#9fb3a8;text-align:center;padding:10px;line-height:1.5;}
 
-.calc .r.ben{color:var(--green-dark);font-weight:700;}
-.calc .r.ben span{display:inline-flex;align-items:center;gap:6px;}
+.calc .r.ben{justify-content:flex-start;align-items:center;gap:7px;margin:4px 0;padding:7px 10px;border-radius:10px;background:#f0fdf4;color:var(--green-dark);font-size:.8rem;font-weight:600;line-height:1.4;}
+.calc .r.ben svg{flex:none;}
 
 /* aviso del programa en Inicio */
 .ben-teaser{display:flex;align-items:center;gap:14px;margin-top:16px;padding:14px 16px;border-radius:16px;border:1px solid #bbf7d0;

@@ -962,7 +962,7 @@
             state.amount = a;
             var c = comisionCliente(a), base = Number(reglas().base);
             body.querySelector("#calc").innerHTML = '<div class="r"><span>Monto a cargar en tu tarjeta</span><b>' + IC.money(a) + '</b></div>' +
-              (c.pct < base ? '<div class="r ben"><span>' + ic("gift", 14) + " Tu beneficio " + esc(beneficio().bienvenida ? "de bienvenida" : NIVELES[beneficio().nivel]) + '</span><b>' + fmtPct(c.pct) + " en vez de " + fmtPct(base) + "</b></div>" : "") +
+              (c.pct < base ? '<div class="r ben">' + ic("gift", 14) + "<span>Beneficio " + esc(beneficio().bienvenida ? "de bienvenida" : NIVELES[beneficio().nivel]) + ": pagas <b>" + fmtPct(c.pct) + "</b> en vez de " + fmtPct(base) + "</span></div>" : "") +
               '<div class="r"><span>Comisión (' + fmtPct(c.pct) + ')</span><b>- ' + IC.money(c.commission) + '</b></div><div class="r total"><span>' + (state.type === "autopago" ? "Se abona a tu tarjeta" : "Recibes en tu cuenta") + '</span><span class="v">' + IC.money(c.net) + "</span></div>";
           }
           body.querySelector("#amount").addEventListener("input", function () { body.querySelector("#range").value = this.value; calc(); });

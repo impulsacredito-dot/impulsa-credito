@@ -145,13 +145,13 @@
 
   /* ---------- estilos ---------- */
   var css =
-    ".icb-boton{position:fixed;right:28px;bottom:96px;z-index:301;width:50px;height:50px;border-radius:50%;border:0;cursor:pointer;display:grid;place-items:center;" +
+    ".icb-boton{position:fixed;right:28px;bottom:calc(94px + env(safe-area-inset-bottom, 0px));z-index:301;width:50px;height:50px;border-radius:50%;border:0;cursor:pointer;display:grid;place-items:center;" +
       "background:#fff;color:#16a34a;border:1px solid #dcfce7;box-shadow:0 10px 26px -8px rgba(11,15,13,.5),0 0 0 4px rgba(34,197,94,.12);transition:transform .2s ease;}" +
     ".icb-boton:hover{transform:translateY(-2px) scale(1.04);}" +
     ".icb-boton:focus-visible{outline:3px solid #22c55e;outline-offset:3px;}" +
     ".icb-boton svg{width:24px;height:24px;}" +
     ".icb-boton .icb-punto{position:absolute;top:2px;right:2px;width:12px;height:12px;border-radius:50%;background:#22c55e;border:2px solid #fff;}" +
-    ".icb-globo{position:fixed;right:88px;bottom:104px;z-index:301;max-width:230px;background:#fff;color:#0f1512;border-radius:14px 14px 4px 14px;padding:10px 30px 10px 12px;" +
+    ".icb-globo{position:fixed;right:88px;bottom:calc(100px + env(safe-area-inset-bottom, 0px));z-index:301;max-width:230px;background:#fff;color:#0f1512;border-radius:14px 14px 4px 14px;padding:10px 30px 10px 12px;" +
       "font:600 .82rem/1.4 Montserrat,system-ui,sans-serif;box-shadow:0 12px 30px -10px rgba(11,15,13,.35);border:1px solid #e6ece8;cursor:pointer;animation:icbEntra .35s ease;}" +
     ".icb-globo button{position:absolute;top:4px;right:6px;border:0;background:none;font-size:1rem;cursor:pointer;color:#8a978f;line-height:1;}" +
     ".icb-panel{position:fixed;right:24px;bottom:96px;z-index:302;width:350px;max-width:calc(100vw - 32px);height:min(520px,calc(100vh - 130px));display:flex;flex-direction:column;" +
@@ -191,9 +191,8 @@
     ".icb-pie input:focus{border-color:#22c55e;box-shadow:0 0 0 3px rgba(34,197,94,.15);}" +
     ".icb-pie button{width:42px;height:42px;border-radius:50%;border:0;background:#16a34a;color:#fff;cursor:pointer;display:grid;place-items:center;flex:none;}" +
     ".icb-aviso{font-size:.64rem;color:#a3b0a9;text-align:center;padding:0 12px 8px;background:#fff;}" +
-    "@media (max-width:560px){.icb-boton{right:20px;bottom:92px;width:48px;height:48px;}" +
-      ".icb-globo{right:76px;bottom:98px;max-width:190px;}" +
-      ".icb-panel{right:8px;left:8px;bottom:8px;width:auto;max-width:none;height:min(72vh,560px);}}" +
+    "@media (max-width:560px){.icb-globo{max-width:190px;}" +
+      ".icb-panel{right:8px;left:8px;bottom:calc(8px + env(safe-area-inset-bottom, 0px));width:auto;max-width:none;height:min(72vh,560px);height:min(72dvh,560px);}}" +
     "@media (prefers-reduced-motion:reduce){.icb-panel,.icb-globo{animation:none;}.icb-escribe i{animation:none;}}" +
     "@media print{.icb-boton,.icb-globo,.icb-panel{display:none !important;}}";
   var st = document.createElement("style"); st.textContent = css; document.head.appendChild(st);
@@ -214,9 +213,12 @@
   function quitarGlobo() { if (globo) { globo.remove(); globo = null; } }
   var yaSaludo = false;
   try { yaSaludo = sessionStorage.getItem("icb_saludo") === "1"; } catch (e) {}
+  // el saludo espera a que el cliente cierre el aviso de cookies (si no, quedaría tapado)
+  function avisoCookiesAbierto() { var c = document.getElementById("ckCaja"); return !!(c && c.getClientRects().length && c.isConnected); }
   if (!yaSaludo) {
-    setTimeout(function () {
+    setTimeout(function saludar() {
       if (panel || globo) return;
+      if (avisoCookiesAbierto()) { setTimeout(saludar, 4000); return; }
       globo = document.createElement("div");
       globo.className = "icb-globo"; globo.setAttribute("role", "status");
       globo.innerHTML = "¿Tienes dudas? Te respondo al instante 👋<button type=\"button\" aria-label=\"Cerrar mensaje\">×</button>";

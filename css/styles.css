@@ -481,7 +481,7 @@ h2{font-size:var(--fs-h2);}
 
 /* ---------- whatsapp float ---------- */
 .whatsapp-float{
-  position:fixed;bottom:24px;right:24px;z-index:300;
+  position:fixed;bottom:calc(24px + env(safe-area-inset-bottom, 0px));right:24px;z-index:300;
   width:58px;height:58px;border-radius:50%;background:#25D366;
   display:flex;align-items:center;justify-content:center;
   box-shadow:0 10px 24px -6px rgba(37,211,102,.6);
@@ -734,3 +734,12 @@ h2{font-size:var(--fs-h2);}
   background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);transition:background .2s,color .2s,transform .2s;}
 .footer-redes a:hover{background:var(--green);color:#08130c;transform:translateY(-2px);}
 .footer-redes a:focus-visible{outline:2px solid var(--green-light);outline-offset:3px;}
+
+/* ---------- celulares y tablets táctiles ----------
+   iPhone y iPad hacen zoom al tocar una casilla con letra menor a 16 px
+   y el cliente tiene que alejar la pantalla a mano. Con 16 px no pasa. */
+@media (hover:none) and (pointer:coarse){
+  input:not([type=checkbox]):not([type=radio]):not([type=range]),select,textarea{font-size:16px !important;}
+}
+/* el pie deja espacio para los dos botones flotantes (asistente + WhatsApp) en celulares */
+@media (max-width:720px){ .footer-bottom{padding-bottom:calc(160px + env(safe-area-inset-bottom, 0px));} }
