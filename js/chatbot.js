@@ -155,20 +155,21 @@
       "font:600 .82rem/1.4 Montserrat,system-ui,sans-serif;box-shadow:0 12px 30px -10px rgba(11,15,13,.35);border:1px solid #e6ece8;cursor:pointer;animation:icbEntra .35s ease;}" +
     ".icb-globo button{position:absolute;top:4px;right:6px;border:0;background:none;font-size:1rem;cursor:pointer;color:#8a978f;line-height:1;}" +
     ".icb-panel{position:fixed;right:24px;bottom:96px;z-index:302;width:350px;max-width:calc(100vw - 32px);height:min(520px,calc(100vh - 130px));display:flex;flex-direction:column;" +
-      "background:#fff;border-radius:20px;box-shadow:0 30px 60px -20px rgba(11,15,13,.45);border:1px solid #e6ece8;overflow:hidden;font-family:Montserrat,system-ui,sans-serif;animation:icbEntra .25s ease;}" +
+      "background:#fff;border-radius:20px;border:2px solid #16a34a;overflow:hidden;font-family:Montserrat,system-ui,sans-serif;animation:icbEntra .25s ease;" +
+      "box-shadow:0 0 0 5px rgba(34,197,94,.22),0 30px 70px -14px rgba(0,0,0,.6);}" +
     ".icb-panel[hidden]{display:none !important;}" +
     "@keyframes icbEntra{from{opacity:0;transform:translateY(10px);}to{opacity:1;transform:none;}}" +
-    ".icb-cab{display:flex;align-items:center;gap:10px;padding:12px 12px 12px 14px;background:#fff;border-bottom:1px solid #eef2ef;}" +
-    ".icb-cab img{width:32px;height:32px;border-radius:9px;background:#f0fdf4;padding:5px;object-fit:contain;}" +
-    ".icb-cab div{flex:1;min-width:0;}.icb-cab b{display:block;font-size:.9rem;color:#0f1512;}" +
-    ".icb-cab small{font-size:.7rem;color:#6b7a72;display:flex;align-items:center;gap:5px;}" +
-    ".icb-cab small i{width:6px;height:6px;border-radius:50%;background:#22c55e;display:inline-block;}" +
-    ".icb-accion{width:34px;height:34px;border-radius:50%;border:1px solid #e6ece8;background:#fff;color:#55635b;cursor:pointer;display:grid;place-items:center;flex:none;text-decoration:none;transition:background .15s,color .15s,border-color .15s;}" +
-    ".icb-accion:hover{background:#f5f8f6;color:#0f1512;}" +
-    ".icb-accion.wa{color:#128c7e;}.icb-accion.wa:hover{background:#ecfdf5;border-color:#bbf7d0;}" +
-    ".icb-accion:focus-visible{outline:2px solid #22c55e;outline-offset:2px;}" +
+    ".icb-cab{display:flex;align-items:center;gap:10px;padding:12px 12px 12px 14px;background:linear-gradient(135deg,#15803d,#22c55e);color:#fff;}" +
+    ".icb-cab img{width:32px;height:32px;border-radius:9px;background:#fff;padding:5px;object-fit:contain;}" +
+    ".icb-cab div{flex:1;min-width:0;}.icb-cab b{display:block;font-size:.92rem;color:#fff;}" +
+    ".icb-cab small{font-size:.7rem;color:rgba(255,255,255,.88);display:flex;align-items:center;gap:5px;}" +
+    ".icb-cab small i{width:6px;height:6px;border-radius:50%;background:#bbf7d0;display:inline-block;box-shadow:0 0 0 2px rgba(255,255,255,.25);}" +
+    ".icb-accion{width:34px;height:34px;border-radius:50%;border:0;background:rgba(255,255,255,.18);color:#fff;cursor:pointer;display:grid;place-items:center;flex:none;text-decoration:none;transition:background .15s;}" +
+    ".icb-accion:hover{background:rgba(255,255,255,.3);}" +
+    ".icb-accion.wa{background:#fff;color:#128c7e;}.icb-accion.wa:hover{background:#ecfdf5;}" +
+    ".icb-accion:focus-visible{outline:2px solid #fff;outline-offset:2px;}" +
     ".icb-accion svg{width:17px;height:17px;}" +
-    ".icb-cuerpo{flex:1;overflow-y:auto;padding:14px;background:#f7f9f8;display:flex;flex-direction:column;gap:10px;}" +
+    ".icb-cuerpo{flex:1;overflow-y:auto;padding:14px;background:#f1f5f2;display:flex;flex-direction:column;gap:10px;}" +
     ".icb-msg{max-width:88%;padding:10px 13px;border-radius:16px;font-size:.84rem;line-height:1.5;word-wrap:break-word;}" +
     ".icb-msg.bot{background:#fff;color:#1d2a23;border:1px solid #e6ece8;border-bottom-left-radius:5px;align-self:flex-start;}" +
     ".icb-msg.yo{background:#16a34a;color:#fff;border-bottom-right-radius:5px;align-self:flex-end;}" +
@@ -253,7 +254,7 @@
     boton.setAttribute("aria-expanded", "true");
     if (!empezado) {
       empezado = true;
-      decir("¡Hola! 👋 ¿En qué te ayudo?<br><span class=\"icb-sub\">Pregúntame lo que quieras o escribe un monto (ej. <b>5000</b>) y te digo cuánto recibes.</span>", INICIO, 0);
+      decir("¡Hola! 👋 Soy el asistente de <b>" + esc((CFG.brand && CFG.brand.name) || "Impulsa Crédito") + "</b>. Te ayudo con tus dudas sobre efectivizar tu tarjeta de crédito y la asesoría de préstamos.<br><br>También puedo calcular cuánto recibes: escríbeme un monto, por ejemplo <b>5000</b>.", INICIO, 0);
       evento("chatbot_abierto", { pagina: location.pathname });
     }
     setTimeout(function () { campo.focus(); }, 60);
