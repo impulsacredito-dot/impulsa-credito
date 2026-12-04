@@ -727,3 +727,10 @@ h2{font-size:var(--fs-h2);}
   .btn::before{display:none;}
   .marquee-track{animation:none;}
 }
+
+/* ---------- redes sociales en el pie ---------- */
+.footer-redes{display:flex;gap:10px;margin-top:18px;flex-wrap:wrap;}
+.footer-redes a{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;color:#c4d2c9;
+  background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);transition:background .2s,color .2s,transform .2s;}
+.footer-redes a:hover{background:var(--green);color:#08130c;transform:translateY(-2px);}
+.footer-redes a:focus-visible{outline:2px solid var(--green-light);outline-offset:3px;}

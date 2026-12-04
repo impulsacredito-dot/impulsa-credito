@@ -125,33 +125,45 @@
     u.nombres = datos.nombres || ""; u.apellidos = datos.apellidos || "";
     u.docType = datos.tipo_doc || "DNI"; u.doc = datos.documento || "";
     u.phone = datos.celular || ""; u.email = datos.email || "";
+    u.codigoReferido = datos.codigo_referido || null;
+    u.referidoPor = datos.referido_por || null;
 
     function estadoDoc(e) { return e === "verificado" || e === "verificada" ? "verified" : (e === "rechazado" ? "rejected" : "review"); }
+    // lo que el cliente eliminó queda "archivado": no se muestra, pero las operaciones viejas lo siguen nombrando
+    function activo(x) { return !x.archivada; }
 
-    if (docs && docs.length) {
+    var docsActivos = (docs || []).filter(activo);
+    if (docsActivos.length) {
+      var d0 = docsActivos[0];
       u.identity = { front: null, back: null, selfie: null,
-                     status: estadoDoc(docs[0].estado),
-                     motivo: docs[0].motivo || null,
-                     submittedAt: new Date(docs[0].creado_en).getTime(), remoto: true };
+                     paths: { front: d0.dni_frontal || null, back: d0.dni_posterior || null, selfie: d0.selfie || null },
+                     status: estadoDoc(d0.estado),
+                     motivo: d0.motivo || null,
+                     submittedAt: new Date(d0.creado_en).getTime(), remoto: true };
     }
-    u.cards = (tarj || []).map(function (t) {
+    function tarjeta(t) {
       return { id: "c" + t.id, remoteId: t.id, bank: t.banco, brand: t.marca, last4: t.ultimos4,
                holder: t.titular, payDay: t.dia_pago, primary: !!t.principal,
-               photoFront: null, photoBack: null, remoto: true,
-               status: estadoDoc(t.estado), motivo: t.motivo || null,
+               photoFront: null, photoBack: null, photoPath: t.foto_frontal || null, photoBackPath: t.foto_posterior || null, remoto: true,
+               status: estadoDoc(t.estado), motivo: t.motivo || null, archivada: !!t.archivada,
                createdAt: new Date(t.creado_en).getTime() };
-    });
-    u.accounts = (ctas || []).map(function (c) {
+    }
+    function cuenta(c) {
       return { id: "a" + c.id, remoteId: c.id, bank: c.banco, type: c.tipo, currency: c.moneda,
-               number: c.numero, cci: c.cci, holder: c.titular, primary: !!c.principal,
+               number: c.numero, cci: c.cci, holder: c.titular, primary: !!c.principal, archivada: !!c.archivada,
                createdAt: new Date(c.creado_en).getTime() };
-    });
+    }
+    u.cards = (tarj || []).filter(activo).map(tarjeta);
+    u.cardsArchivadas = (tarj || []).filter(function (t) { return !activo(t); }).map(tarjeta);
+    u.accounts = (ctas || []).filter(activo).map(cuenta);
+    u.accountsArchivadas = (ctas || []).filter(function (c) { return !activo(c); }).map(cuenta);
     u.ops = (ops || []).map(function (o) {
       return { id: "op" + o.id, remoteId: o.id, code: o.codigo, type: o.tipo,
                cardId: o.tarjeta_id ? "c" + o.tarjeta_id : null,
                accountId: o.cuenta_id ? "a" + o.cuenta_id : null,
                amount: Number(o.monto), commission: Number(o.comision), net: Number(o.neto),
-               commissionPct: Number((CFG.platform || {}).commissionPercent || 1),
+               commissionPct: o.comision_pct != null ? Number(o.comision_pct) : (Number(o.monto) ? Math.round((Number(o.comision) / Number(o.monto)) * 10000) / 100 : Number((CFG.platform || {}).commissionPercent || 1)),
+               canal: o.canal || "web",
                status: o.estado, createdAt: new Date(o.creado_en).getTime(),
                // fecha real del depósito (la marca el panel al completarla); las antiguas no la tienen
                completedAt: o.estado === "completada" ? new Date(o.completada_en || o.creado_en).getTime() : null,
@@ -162,8 +174,26 @@
                at: new Date(a.creado_en).getTime(), read: !!a.leido };
     });
 
+    // programa de beneficios (si aún no está activo en Supabase, se ignora)
+    try { u.beneficio = await api("/rest/v1/rpc/mi_beneficio", { method: "POST", headers: cab(), body: "{}" }); } catch (e) { u.beneficio = null; }
+
     perfil = u;
     return u;
+  }
+  async function rpc(nombre, cuerpo) {
+    return api("/rest/v1/rpc/" + nombre, { method: "POST", headers: cab(), body: JSON.stringify(cuerpo || {}) });
+  }
+  /* enlace temporal para ver una foto propia (las fotos son privadas) */
+  var cacheFotos = {};
+  async function urlFoto(ruta) {
+    if (!ruta || !sesion) return null;
+    var c = cacheFotos[ruta];
+    if (c && c.vence > Date.now()) return c.url;
+    try {
+      var r = await api("/storage/v1/object/sign/" + BUCKET + "/" + encodeURI(ruta), { method: "POST", headers: cab(), body: JSON.stringify({ expiresIn: 600 }) });
+      cacheFotos[ruta] = { url: base + "/storage/v1" + r.signedURL, vence: Date.now() + 540000 };
+      return cacheFotos[ruta].url;
+    } catch (e) { return null; }
   }
 
   /* =====================================================================
@@ -204,11 +234,14 @@
           });
         }
         guardarSesion(s);
+        var nuevoPerfil = { id: s.user.id, nombres: d.nombres.trim(), apellidos: d.apellidos.trim(),
+                            tipo_doc: d.docType, documento: String(d.doc).trim(),
+                            celular: d.phone.trim(), email: (d.email || "").trim() };
+        // el código de quien lo recomendó solo se envía si lo escribió
+        if (d.ref) nuevoPerfil.referido_por = String(d.ref).trim().toUpperCase().slice(0, 12);
         await api("/rest/v1/perfiles", {
           method: "POST", headers: cab({ Prefer: "return=minimal" }),
-          body: JSON.stringify({ id: s.user.id, nombres: d.nombres.trim(), apellidos: d.apellidos.trim(),
-                                 tipo_doc: d.docType, documento: String(d.doc).trim(),
-                                 celular: d.phone.trim(), email: (d.email || "").trim() })
+          body: JSON.stringify(nuevoPerfil)
         });
         var u = await cargarTodo();
         return { ok: true, user: u };
@@ -314,6 +347,13 @@
       var t = sello(), dni = (u && u.doc) || "sin-dni";
       var ff = c.photoFront ? await subirFoto("tarjetas/" + dni + "-" + c.bank + "-" + c.last4 + "-frontal-" + t + ".jpg", c.photoFront) : null;
       var fb = c.photoBack ? await subirFoto("tarjetas/" + dni + "-" + c.bank + "-" + c.last4 + "-posterior-" + t + ".jpg", c.photoBack) : null;
+      try {
+        await rpc("cliente_registrar_tarjeta", { p_banco: c.bank, p_marca: c.brand, p_ultimos4: c.last4, p_titular: c.holder,
+                                                 p_dia_pago: c.payDay || null, p_principal: !!c.primary, p_foto_frontal: ff, p_foto_posterior: fb });
+        return await cargarTodo();
+      } catch (e) {
+        if (!(e.datos && e.datos.code === "PGRST202")) throw e;   // si la función aún no existe, se usa la forma anterior
+      }
       await api("/rest/v1/tarjetas", {
         method: "POST", headers: cab({ Prefer: "return=minimal" }),
         body: JSON.stringify({ user_id: sesion.user.id, documento: u.doc,
@@ -388,6 +428,25 @@
         });
         (perfil.notifications || []).forEach(function (n) { n.read = true; });
       } catch (e) { /* si falla, se reintenta la proxima vez que abra la campana */ }
+    },
+
+    /* ---------- eliminar (archivar) y volver a subir ---------- */
+    async archivarTarjeta(remoteId) { await rpc("cliente_archivar_tarjeta", { p_id: remoteId }); return await cargarTodo(); },
+    async archivarCuenta(remoteId) { await rpc("cliente_archivar_cuenta", { p_id: remoteId }); return await cargarTodo(); },
+    async retirarIdentidad() { await rpc("cliente_retirar_identidad"); return await cargarTodo(); },
+    urlFoto: urlFoto,
+
+    /* ---------- avisos nuevos sin recargar la página ---------- */
+    async revisarAvisos() {
+      if (!perfil || !sesion) return 0;
+      try {
+        var av = await api("/rest/v1/avisos?user_id=eq." + sesion.user.id + "&order=creado_en.desc&select=*", { headers: cab() });
+        var antes = (perfil.notifications || []).length;
+        perfil.notifications = (av || []).map(function (a) {
+          return { id: "av" + a.id, remoteId: a.id, title: a.titulo, text: a.texto || "", at: new Date(a.creado_en).getTime(), read: !!a.leido };
+        });
+        return perfil.notifications.length - antes;
+      } catch (e) { return 0; }
     },
 
     recargar: cargarTodo

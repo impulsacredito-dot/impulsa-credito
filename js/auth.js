@@ -116,11 +116,22 @@
       if (n === 3) renderSummary();
       window.scrollTo({ top: 0, behavior: "smooth" });
     }
+    /* código de quien lo recomendó: llega en el enlace (?ref=) y se recuerda en esta visita */
+    var refIn = field(reg, "ref");
+    if (refIn) {
+      var limpiar = function (t) { return String(t || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 12); };
+      var refUrl = "";
+      try { refUrl = new URLSearchParams(location.search).get("ref") || ""; } catch (e) {}
+      try { if (refUrl) sessionStorage.setItem("ic_ref", refUrl); else refUrl = sessionStorage.getItem("ic_ref") || ""; } catch (e) {}
+      if (refUrl) refIn.value = limpiar(refUrl);
+      refIn.addEventListener("input", function () { this.value = limpiar(this.value); });
+    }
     function renderSummary() {
       var v = function (n) { return IC.esc(field(reg, n).value.trim()); };
       document.getElementById("summary").innerHTML =
         "<div><b>" + v("nombres") + " " + v("apellidos") + "</b><br>" +
-        "<span class='small'>" + v("docType") + " " + v("doc") + " · Cel. " + v("phone") + "<br>" + v("email") + "</span></div>";
+        "<span class='small'>" + v("docType") + " " + v("doc") + " · Cel. " + v("phone") + "<br>" + v("email") +
+        (refIn && refIn.value ? "<br>Recomendado con el código " + v("ref") : "") + "</span></div>";
     }
     reg.querySelectorAll("[data-next]").forEach(function (b) {
       b.addEventListener("click", function () {
@@ -163,7 +174,8 @@
       var datos = {
         nombres: field(reg, "nombres").value, apellidos: field(reg, "apellidos").value,
         docType: field(reg, "docType").value, doc: field(reg, "doc").value,
-        phone: field(reg, "phone").value, email: field(reg, "email").value, password: field(reg, "password").value
+        phone: field(reg, "phone").value, email: field(reg, "email").value, password: field(reg, "password").value,
+        ref: refIn ? refIn.value : ""
       };
       var res;
       if (IC.cloud && IC.cloud.activo) {

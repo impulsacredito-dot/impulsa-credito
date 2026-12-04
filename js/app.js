@@ -39,7 +39,9 @@
     id: "M2.5 5.5h19v13h-19zM6.5 9.8h3.8v4H6.5zM13.5 9.8h4.5M13.5 13.5h4.5",
     chat: "M20.5 11.6c0 4-3.8 7.2-8.5 7.2-1 0-2-.15-2.9-.42L4 20l1.5-3.4C4.1 15.3 3.5 13.5 3.5 11.6c0-4 3.8-7.2 8.5-7.2s8.5 3.2 8.5 7.2z",
     doc: "M6.5 2.8h7.8L18 6.5v14.7H6.5zM14 2.8V7h4",
-    handshake: "M8 12.5 5 9.5l3.5-3.5 2.5 1.5h2l2.5-1.5L19 9.5l-3 3M8 12.5l2.5 2.5 1.5-1.5 1.5 1.5 1.5-1.5 1.5 1.5M4 9.5 2.5 11l3.5 3.5M20 9.5 21.5 11 18 14.5"
+    handshake: "M8 12.5 5 9.5l3.5-3.5 2.5 1.5h2l2.5-1.5L19 9.5l-3 3M8 12.5l2.5 2.5 1.5-1.5 1.5 1.5 1.5-1.5 1.5 1.5M4 9.5 2.5 11l3.5 3.5M20 9.5 21.5 11 18 14.5",
+    gift: "M3.5 8.5h17v4h-17zM5 12.5v8h14v-8M12 8.5v12M12 8.5C10.6 5 6.5 4.3 6.5 6.8c0 1.2 1.6 1.7 5.5 1.7zM12 8.5c1.4-3.5 5.5-4.2 5.5-1.7 0 1.2-1.6 1.7-5.5 1.7z",
+    copy: "M8.5 8.5h11v11h-11zM15.5 8.5V4.5h-11v11h4"
   };
   function ic(name, size) {
     return '<svg viewBox="0 0 24 24" width="' + (size || 18) + '" height="' + (size || 18) + '" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="' + (ICONS[name] || ICONS.info) + '"/></svg>';
@@ -104,6 +106,7 @@
     { route: "#/cuentas", label: "Mis Cuentas", icon: "bank" },
     { route: "#/historial", label: "Historial", icon: "history" },
     { route: "#/comprobantes", label: "Comprobantes", icon: "receipt" },
+    { route: "#/beneficios", label: "Mis Beneficios", icon: "gift" },
     { route: "#/ajustes", label: "Ajustes", icon: "settings" }
   ];
   var sidebar = document.getElementById("sidebar");
@@ -135,8 +138,10 @@
       return '<a href="' + n.route + '" data-route="' + n.route + '">' + ic(n.icon) + esc(n.label) + badge + "</a>";
     }).join("");
     var unread = (user.notifications || []).filter(function (n) { return !n.read; }).length;
-    var bc = document.getElementById("bellCount");
-    bc.textContent = unread; bc.classList.toggle("hidden", !unread);
+    var bc = document.getElementById("bellCount"), bb = document.getElementById("bellBtn");
+    bc.textContent = unread > 9 ? "9+" : unread; bc.classList.toggle("hidden", !unread);
+    bb.classList.toggle("alerta", !!unread);
+    bb.setAttribute("aria-label", unread ? "Notificaciones: " + unread + " sin leer" : "Notificaciones");
   }
   function setActiveNav(route) {
     document.querySelectorAll("#sbNav a").forEach(function (a) {
@@ -179,7 +184,7 @@
   var ROUTES = [
     ["/inicio", viewHome], ["/identificacion", viewIdentity], ["/operacion", viewNewOp], ["/operacion/:id", viewOpDetail],
     ["/tarjetas", viewCards], ["/tarjetas/nueva", viewAddCard], ["/cuentas", viewAccounts], ["/cuentas/nueva", viewAddAccount],
-    ["/historial", viewHistory], ["/comprobantes", viewReceipts], ["/comprobantes/:id", viewReceipt], ["/ajustes", viewSettings]
+    ["/historial", viewHistory], ["/comprobantes", viewReceipts], ["/comprobantes/:id", viewReceipt], ["/beneficios", viewBenefits], ["/ajustes", viewSettings]
   ];
   var activeCleanup = null;
   function navigate() {
@@ -214,15 +219,19 @@
   window.addEventListener("hashchange", navigate);
 
   /* ---------- helpers UI ---------- */
-  function statusLabel(s) { return { activa: "ACTIVA", pend_pago: "PEND. PAGO", completada: "COMPLETADA", cancelada: "CANCELADA", review: "EN REVISIÓN", verified: "VERIFICADA", pending: "PENDIENTE" }[s] || s; }
+  function statusLabel(s) { return { activa: "ACTIVA", pend_pago: "PEND. PAGO", completada: "COMPLETADA", cancelada: "CANCELADA", review: "EN REVISIÓN", verified: "VERIFICADA", pending: "PENDIENTE", rejected: "RECHAZADA" }[s] || s; }
+  /* mensaje claro: si el servidor explicó el motivo se muestra; si no, se culpa a la conexión */
+  function mensajeError(e, base) { return e && e.status && e.status < 500 && e.message && !/^Error \d+/.test(e.message) ? e.message : base + " Revisa tu conexión."; }
   function statusBadge(s) { return '<span class="status ' + s + '">' + statusLabel(s) + "</span>"; }
   function emptyState(icon, title, text, btnHtml) {
     return '<div class="empty"><div class="ic' + (EMPTY_ICO[icon] ? " ilus" : "") + '">' + (EMPTY_ICO[icon] || ic(icon, 24)) + "</div><b>" + esc(title) + "</b><p>" + esc(text) + "</p>" + (btnHtml ? '<div class="mt-16">' + btnHtml + "</div>" : "") + "</div>";
   }
   function bankDot(name) { return '<span class="bank-dot" style="background:' + IC.bankColor(name) + '">' + esc(IC.bankShort(name)) + "</span>"; }
   function opTypeLabel(t) { return t === "autopago" ? "Autopago de tarjeta" : "Efectivización"; }
-  function cardById(id) { return user.cards.find(function (c) { return c.id === id; }); }
-  function accountById(id) { return user.accounts.find(function (a) { return a.id === id; }); }
+  /* también busca las eliminadas: las operaciones antiguas las siguen nombrando */
+  function cardById(id) { return user.cards.find(function (c) { return c.id === id; }) || (user.cardsArchivadas || []).find(function (c) { return c.id === id; }); }
+  function accountById(id) { return user.accounts.find(function (a) { return a.id === id; }) || (user.accountsArchivadas || []).find(function (a) { return a.id === id; }); }
+  var prefillCard = null;   // datos de una tarjeta rechazada que se vuelve a enviar
 
   /* dropzone reutilizable: devuelve html; bind(el, onImage) engancha eventos.
      Sin el atributo "capture": así el celular deja elegir entre cámara,
@@ -449,6 +458,10 @@
     } else {
       html += '<div class="note green mt-16">' + ic("check", 18) + '<div><b>¡Perfil completo!</b> Tu identidad está verificada y tienes tarjeta y cuenta registradas.</div></div>';
     }
+    var bh = beneficio();
+    html += '<a href="#/beneficios" class="ben-teaser nivel-' + bh.nivel + '"><span class="ic">' + ic("gift", 20) + "</span><div><b>" +
+      (bh.nivel === "basico" ? (bh.bienvenida ? "Tu primera operación tiene comisión de " + fmtPct(bh.pct) : "Recomienda y paga menos comisión") : "Eres cliente " + NIVELES[bh.nivel] + ": tu comisión es " + fmtPct(bh.pct)) +
+      "</b><span>" + (bh.codigo ? "Comparte tu código " + esc(bh.codigo) + " y sube de nivel." : "Conoce el programa de beneficios.") + "</span></div>" + ic("right", 16) + "</a>";
 
     html += '<div class="stat-cards">' +
       '<div class="card stat"><div class="ic">' + STAT_ICO.total + '</div><span class="chip">' + user.ops.length + ' OPS</span><div class="lbl">TOTAL OPERADO</div><div class="val">' + IC.money(total) + "</div></div>" +
@@ -475,11 +488,30 @@
     if (idn.status === "review" || idn.status === "verified") {
       var html = '<div class="wizard"><div class="card"><div class="wz-h"><div class="ic">' + ic("shield", 24) + '</div><h3>Verificación de identidad</h3><p>' + (idn.status === "verified" ? "Tu identidad fue verificada. ¡Ya puedes operar!" : "Recibimos tus documentos. Los revisamos en horario de " + esc(P.verificationHours || "oficina") + ".") + "</p></div>" +
         '<div style="text-align:center">' + statusBadge(idn.status) + '<div class="small text-muted mt-8">Enviado: ' + IC.fmtDateTime(idn.submittedAt) + "</div></div>" +
-        '<div class="doc-grid mt-24">' + [["front", "DNI frontal"], ["back", "DNI posterior"], ["selfie", "Selfie con DNI"]].map(function (k) { return '<figure class="doc-thumb"><div class="doc-img"><img src="' + idn[k[0]] + '" alt="' + k[1] + '"></div><figcaption>' + k[1] + "</figcaption></figure>"; }).join("") + "</div>" +
-        '<div class="wz-actions"><a href="#/inicio" class="btn btn-outline-dark">← Volver al inicio</a>' + (idn.status === "review" ? '<button class="btn btn-soft" id="resend">Volver a enviar fotos</button>' : "") + "</div></div></div>";
+        '<div class="doc-grid mt-24">' + [["front", "DNI frontal"], ["back", "DNI posterior"], ["selfie", "Selfie con DNI"]].map(function (k) {
+          var local = idn[k[0]], ruta = idn.paths && idn.paths[k[0]];
+          return '<figure class="doc-thumb"><div class="doc-img"' + (!local && ruta ? ' data-ruta="' + esc(ruta) + '"' : "") + ">" +
+            (local ? '<img src="' + esc(local) + '" alt="' + k[1] + '">' : (ruta ? '<span class="spin" aria-label="Cargando foto"></span>' : '<span class="sin-foto">Sin foto</span>')) +
+            "</div><figcaption>" + k[1] + "</figcaption></figure>"; }).join("") + "</div>" +
+        (idn.status === "review" ? '<p class="small text-muted mt-16" style="text-align:center">¿Te equivocaste de foto o salió borrosa? Elimínalas y vuelve a subirlas antes de que las revisemos.</p>' : "") +
+        '<div class="wz-actions"><a href="#/inicio" class="btn btn-outline-dark">← Volver al inicio</a>' + (idn.status === "review" ? '<button class="btn btn-soft" id="resend">' + ic("trash", 15) + " Eliminar y volver a subir</button>" : "") + "</div></div></div>";
       return { title: "Identificación", html: html, mount: function (el) {
+        el.querySelectorAll("[data-ruta]").forEach(function (caja) {
+          IC.cloud.urlFoto(caja.dataset.ruta).then(function (u) {
+            caja.innerHTML = u ? '<img src="' + esc(u) + '" alt="Foto enviada">' : '<span class="sin-foto">No pudimos cargar la foto.<br>Recarga la página.</span>';
+          });
+        });
         var r = el.querySelector("#resend");
-        if (r) r.addEventListener("click", function () { IC.auth.update(function (u) { u.identity.status = "pending"; }); navigate(); });
+        if (r) r.addEventListener("click", function () {
+          IC.modal({ title: "Eliminar tus fotos", html: "<p>Se quitarán las 3 fotos que enviaste y podrás subir unas nuevas.</p><p class='small text-muted mt-8'>Tu verificación empezará de nuevo cuando las envíes.</p>",
+            actions: [{ label: "Cancelar", cls: "btn-outline-dark" }, { label: "Eliminar y subir nuevas", cls: "btn-danger", onClick: async function () {
+              try {
+                if (NUBE) { user = await IC.cloud.retirarIdentidad(); }
+                else { IC.auth.update(function (u) { u.identity = { front: null, back: null, selfie: null, status: "pending", submittedAt: null }; }); refreshUser(); }
+              } catch (e) { IC.toast(mensajeError(e, "No se pudieron eliminar las fotos."), "err"); return; }
+              IC.toast("Fotos eliminadas. Sube las nuevas."); navigate();
+            } }] });
+        });
       } };
     }
 
@@ -490,7 +522,9 @@
     ];
     var data = { front: idn.front, back: idn.back, selfie: idn.selfie };
     var step = 0;
-    var html = '<div class="wizard"><div class="wizard-top"><button class="icon-btn" id="wzBack">' + ic("left", 16) + '</button><div class="wz-steps">' + steps.map(function (s, i) { return '<div class="wz-step" data-i="' + i + '"><i>' + (i + 1) + "</i>" + ["FRONTAL", "POSTERIOR", "SELFIE + DNI"][i] + "</div>" + (i < 2 ? '<div class="wz-line"></div>' : ""); }).join("") + '</div><span class="small text-green" id="wzLabel"></span></div><div class="card" id="wzBody"></div></div>';
+    var html = '<div class="wizard">' +
+      (idn.status === "rejected" ? '<div class="note red mb-16">' + ic("info", 18) + "<div><b>No pudimos verificar tu identidad.</b> " + esc(idn.motivo || "Las fotos no permitieron confirmar tus datos.") + " Vuelve a subir tus fotos siguiendo los consejos de cada paso.</div></div>" : "") +
+      '<div class="wizard-top"><button class="icon-btn" id="wzBack">' + ic("left", 16) + '</button><div class="wz-steps">' + steps.map(function (s, i) { return '<div class="wz-step" data-i="' + i + '"><i>' + (i + 1) + "</i>" + ["FRONTAL", "POSTERIOR", "SELFIE + DNI"][i] + "</div>" + (i < 2 ? '<div class="wz-line"></div>' : ""); }).join("") + '</div><span class="small text-green" id="wzLabel"></span></div><div class="card" id="wzBody"></div></div>';
 
     return { title: "Identificación", html: html, mount: function (el) {
       var body = el.querySelector("#wzBody");
@@ -544,26 +578,57 @@
     var html = '<div class="page-h"><div class="left"><a href="#/inicio" class="icon-btn">' + ic("left", 16) + '</a><div><h2>Mis Tarjetas de Crédito</h2><p>' + user.cards.length + " de " + (P.maxCards || 30) + ' tarjetas registradas</p></div></div><a href="#/tarjetas/nueva" class="btn btn-primary">' + ic("plus", 16) + " Agregar Tarjeta de Crédito</a></div>";
     if (!user.cards.length) html += '<div class="card">' + emptyState("card", "Sin tarjetas de crédito registradas", "Agrega tu primera tarjeta de crédito para comenzar a realizar operaciones", '<a href="#/tarjetas/nueva" class="btn btn-primary">' + ic("plus", 16) + " Agregar Tarjeta de Crédito</a>") + "</div>";
     else html += '<div class="cards-grid">' + user.cards.map(function (c) {
-      return '<div class="card-item"><div class="cc" style="background:radial-gradient(110% 120% at 100% 0%, ' + IC.bankColor(c.bank) + '55 0%, #0f1613 55%, var(--black) 100%)"><div class="bank">' + esc(c.bank).toUpperCase() + (c.primary ? ' · PRINCIPAL' : "") + '</div><div class="chipc"></div><div class="num"><span>••••</span><span>••••</span><span>••••</span><i class="ok">' + esc(c.last4) + '</i></div><div class="meta"><span>' + esc(c.brand || "") + '</span><span>Pago día ' + esc(c.payDay || "-") + '</span></div><div class="holder">' + esc(c.holder).toUpperCase() + '</div></div>' +
-        '<div class="foot">' + statusBadge(c.status) + '<div class="row"><button class="btn btn-sm btn-outline-dark" data-view="' + c.id + '">Ver foto</button><button class="btn btn-sm btn-danger" data-del="' + c.id + '">' + ic("trash", 14) + "</button></div></div></div>";
+      var rech = c.status === "rejected";
+      return '<div class="card-item' + (rech ? " rechazada" : "") + '"><div class="cc" style="background:radial-gradient(110% 120% at 100% 0%, ' + IC.bankColor(c.bank) + '55 0%, #0f1613 55%, var(--black) 100%)"><div class="bank">' + esc(c.bank).toUpperCase() + (c.primary ? ' · PRINCIPAL' : "") + '</div><div class="chipc"></div><div class="num"><span>••••</span><span>••••</span><span>••••</span><i class="ok">' + esc(c.last4) + '</i></div><div class="meta"><span>' + esc(c.brand || "") + '</span><span>Pago día ' + esc(c.payDay || "-") + '</span></div><div class="holder">' + esc(c.holder).toUpperCase() + '</div></div>' +
+        (rech ? '<div class="rechazo"><div class="rechazo-h">' + ic("info", 16) + "<b>No pudimos validar esta tarjeta</b></div><p>" + esc(c.motivo || "La foto no permitió confirmar tus datos.") + "</p>" +
+          '<button class="btn btn-sm btn-primary btn-block" data-retry="' + c.id + '">' + ic("camera", 15) + " Subir una foto nueva</button></div>" : "") +
+        '<div class="foot">' + statusBadge(c.status) + '<div class="row"><button class="btn btn-sm btn-outline-dark" data-view="' + c.id + '">' + ic("image", 14) + ' Ver foto</button><button class="btn btn-sm btn-danger" data-del="' + c.id + '" title="Eliminar tarjeta" aria-label="Eliminar tarjeta">' + ic("trash", 14) + "</button></div></div></div>";
     }).join("") + "</div>";
     html += '<div class="note blue mt-24">' + ic("info", 18) + "<div><b>Ten en cuenta:</b> nuestro equipo verifica tarjetas en horario de " + esc(P.verificationHours || "oficina") + ". Si registraste fuera de este horario, tu tarjeta será verificada al siguiente día hábil.</div></div>";
     return { title: "Mis Tarjetas", html: html, mount: function (el) {
       el.querySelectorAll("[data-del]").forEach(function (b) { b.addEventListener("click", function () {
-        IC.modal({ title: "Eliminar tarjeta", text: "¿Deseas eliminar esta tarjeta? Podrás registrarla nuevamente.", actions: [{ label: "Cancelar", cls: "btn-outline-dark" }, { label: "Eliminar", cls: "btn-danger", onClick: function () { IC.auth.update(function (u) { u.cards = u.cards.filter(function (c) { return c.id !== b.dataset.del; }); }); IC.toast("Tarjeta eliminada"); navigate(); } }] });
+        var c = cardById(b.dataset.del);
+        IC.modal({ title: "Eliminar tarjeta", html: "<p>¿Eliminar tu tarjeta <b>" + esc(c.bank) + " •••• " + esc(c.last4) + "</b>?</p><p class='small text-muted mt-8'>Dejará de aparecer en tu cuenta. Tus operaciones anteriores se conservan en tu historial y puedes volver a registrarla cuando quieras.</p>",
+          actions: [{ label: "Cancelar", cls: "btn-outline-dark" }, { label: "Eliminar", cls: "btn-danger", onClick: async function () {
+            try {
+              if (NUBE) { user = await IC.cloud.archivarTarjeta(c.remoteId); }
+              else { IC.auth.update(function (u) { u.cards = u.cards.filter(function (x) { return x.id !== c.id; }); }); refreshUser(); }
+            } catch (e) { IC.toast(mensajeError(e, "No se pudo eliminar la tarjeta."), "err"); return; }
+            IC.toast("Tarjeta eliminada"); navigate();
+          } }] });
       }); });
-      el.querySelectorAll("[data-view]").forEach(function (b) { b.addEventListener("click", function () {
-        var c = cardById(b.dataset.view);
-        IC.modal({ title: "Foto registrada (datos censurados)", html: '<img src="' + c.photoFront + '" style="width:100%;border-radius:12px">' + (c.photoBack ? '<img src="' + c.photoBack + '" style="width:100%;border-radius:12px;margin-top:10px">' : "") });
+      el.querySelectorAll("[data-view]").forEach(function (b) { b.addEventListener("click", function () { verFotoTarjeta(cardById(b.dataset.view)); }); });
+      el.querySelectorAll("[data-retry]").forEach(function (b) { b.addEventListener("click", function () {
+        var c = cardById(b.dataset.retry);
+        prefillCard = { bank: c.bank, brand: c.brand, last4: c.last4, holder: c.holder, payDay: c.payDay, primary: c.primary, reemplaza: c.id };
+        location.hash = "#/tarjetas/nueva";
       }); });
     } };
   }
 
+  /* la foto que el cliente subió, con los números tapados */
+  function verFotoTarjeta(c) {
+    var bg = IC.modal({ title: c.bank + " •••• " + c.last4, html: '<p class="small text-muted">Así nos llegó tu foto, con los números tapados.</p><div class="foto-ver" id="fotoVer"><span class="spin" aria-label="Cargando foto"></span></div>' });
+    var caja = bg.querySelector("#fotoVer");
+    function pintar(urls) {
+      urls = (urls || []).filter(Boolean);
+      caja.innerHTML = urls.length ? urls.map(function (u) { return '<img src="' + esc(u) + '" alt="Foto de tu tarjeta">'; }).join("")
+        : '<p class="small">No pudimos cargar la foto. Revisa tu conexión e inténtalo otra vez.</p>';
+    }
+    if (NUBE) {
+      if (!c.photoPath) { caja.innerHTML = '<p class="small">Esta tarjeta se registró sin foto.</p>'; return; }
+      Promise.all([IC.cloud.urlFoto(c.photoPath), c.photoBackPath ? IC.cloud.urlFoto(c.photoBackPath) : null]).then(pintar);
+    } else pintar([c.photoFront, c.photoBack]);
+  }
+
   function viewAddCard() {
-    if (user.cards.length >= (P.maxCards || 30)) { IC.toast("Alcanzaste el máximo de tarjetas.", "err"); location.hash = "#/tarjetas"; return viewCards(); }
+    var pre = prefillCard; prefillCard = null;
+    if (!pre && user.cards.length >= (P.maxCards || 30)) { IC.toast("Alcanzaste el máximo de tarjetas.", "err"); location.hash = "#/tarjetas"; return viewCards(); }
     var banks = P.banks || [];
     var state = { bank: "", brand: (P.cardBrands || [])[0] || "Visa", last4: "", holder: "", payDay: "", primary: user.cards.length === 0, front: null, back: null };
+    if (pre) { state.bank = pre.bank; state.brand = pre.brand || state.brand; state.last4 = pre.last4; state.holder = pre.holder || ""; state.payDay = pre.payDay || ""; state.primary = !!pre.primary; }
     var html = '<div class="wizard" style="max-width:1000px"><div class="page-h"><div class="left"><a href="#/tarjetas" class="icon-btn">' + ic("left", 16) + '</a><div><h2>Agregar Tarjeta de Crédito</h2><p>Registra una nueva tarjeta de crédito</p></div></div><button class="btn btn-soft btn-sm" id="howBtn">❓ ¿Cómo lleno esto?</button></div>' +
+      (pre ? '<div class="note amber mb-16">' + ic("camera", 18) + "<div><b>Vuelve a enviar tu tarjeta " + esc(pre.bank) + " •••• " + esc(pre.last4) + ".</b> Ya llenamos tus datos: solo sube una foto nueva y nítida.</div></div>" : "") +
       '<div class="card"><div class="grid-2" style="gap:28px"><div>' +
       /* una sola foto: el frente de la tarjeta O el estado de cuenta */
       '<b class="small" style="letter-spacing:.08em">FOTO PARA VALIDAR TU TARJETA</b>' +
@@ -635,6 +700,12 @@
       el.querySelector("#holder").addEventListener("input", function () { state.holder = this.value; renderCC(); validate(); });
       el.querySelector("#payDay").addEventListener("input", function () { this.value = this.value.replace(/\D/g, "").slice(0, 2); state.payDay = this.value; });
       el.querySelector("#primary").addEventListener("change", function () { state.primary = this.checked; });
+      if (pre) {
+        el.querySelectorAll(".bank-opt").forEach(function (x) { x.classList.toggle("active", x.dataset.bank === state.bank); });
+        el.querySelector("#brand").value = state.brand; el.querySelector("#last4").value = state.last4;
+        el.querySelector("#holder").value = state.holder; el.querySelector("#payDay").value = state.payDay;
+        el.querySelector("#primary").checked = state.primary;
+      }
       renderCC();
 
       function setupPhoto(key, wrapId, dzId, label, hint) {
@@ -675,6 +746,7 @@
           if (NUBE) { user = await IC.cloud.agregarTarjeta(nueva, user); }
           else {
             IC.auth.update(function (u) {
+              if (pre && pre.reemplaza) u.cards = u.cards.filter(function (c) { return c.id !== pre.reemplaza; });
               if (state.primary) u.cards.forEach(function (c) { c.primary = false; });
               u.cards.push(nueva);
             });
@@ -683,7 +755,7 @@
           }
         } catch (err) {
           btn.disabled = false; btn.textContent = "Registrar Tarjeta de Crédito";
-          IC.toast("No se pudo registrar la tarjeta. Revisa tu conexión.", "err"); return;
+          IC.toast(mensajeError(err, "No se pudo registrar la tarjeta."), "err"); return;
         }
         notify("Tarjeta registrada", state.bank + " •••• " + state.last4 + " está en verificación.");
         IC.confetti(); IC.toast("Tarjeta registrada. La verificaremos pronto.");
@@ -696,11 +768,19 @@
   function viewAccounts() {
     var html = '<div class="page-h"><div class="left"><a href="#/inicio" class="icon-btn">' + ic("left", 16) + '</a><div><h2>Mis Cuentas</h2><p>' + user.accounts.length + " de " + (P.maxAccounts || 10) + ' cuentas registradas</p></div></div><a href="#/cuentas/nueva" class="btn btn-primary">' + ic("plus", 16) + " Agregar Cuenta</a></div>";
     html += '<div class="card">' + (user.accounts.length ? '<div class="list">' + user.accounts.map(function (a) {
-      return '<div class="list-item">' + bankDot(a.bank) + '<div class="body"><b>' + esc(a.bank) + " · " + esc(a.type) + (a.primary ? ' <span class="status verified">PRINCIPAL</span>' : "") + "</b><span>N.° " + esc(a.number) + (a.cci ? " · CCI " + esc(a.cci) : "") + " · " + esc(a.holder) + '</span></div><button class="btn btn-sm btn-danger" data-del="' + a.id + '">' + ic("trash", 14) + "</button></div>";
+      return '<div class="list-item">' + bankDot(a.bank) + '<div class="body"><b>' + esc(a.bank) + " · " + esc(a.type) + (a.primary ? ' <span class="status verified">PRINCIPAL</span>' : "") + "</b><span>N.° " + esc(a.number) + (a.cci ? " · CCI " + esc(a.cci) : "") + " · " + esc(a.holder) + '</span></div><button class="btn btn-sm btn-danger" data-del="' + a.id + '" title="Eliminar cuenta" aria-label="Eliminar cuenta">' + ic("trash", 14) + "</button></div>";
     }).join("") + "</div>" : emptyState("bank", "Sin cuentas registradas", "Agrega tu primera cuenta bancaria para agilizar tus operaciones", '<a href="#/cuentas/nueva" class="btn btn-primary">' + ic("plus", 16) + " Agregar Cuenta</a>")) + "</div>";
     return { title: "Mis Cuentas", html: html, mount: function (el) {
       el.querySelectorAll("[data-del]").forEach(function (b) { b.addEventListener("click", function () {
-        IC.modal({ title: "Eliminar cuenta", text: "¿Deseas eliminar esta cuenta bancaria?", actions: [{ label: "Cancelar", cls: "btn-outline-dark" }, { label: "Eliminar", cls: "btn-danger", onClick: function () { IC.auth.update(function (u) { u.accounts = u.accounts.filter(function (a) { return a.id !== b.dataset.del; }); }); IC.toast("Cuenta eliminada"); navigate(); } }] });
+        var a = accountById(b.dataset.del);
+        IC.modal({ title: "Eliminar cuenta", html: "<p>¿Eliminar tu cuenta <b>" + esc(a.bank) + " · " + esc(a.number) + "</b>?</p><p class='small text-muted mt-8'>Ya no podrás elegirla para recibir dinero. Tus operaciones anteriores se conservan en tu historial.</p>",
+          actions: [{ label: "Cancelar", cls: "btn-outline-dark" }, { label: "Eliminar", cls: "btn-danger", onClick: async function () {
+            try {
+              if (NUBE) { user = await IC.cloud.archivarCuenta(a.remoteId); }
+              else { IC.auth.update(function (u) { u.accounts = u.accounts.filter(function (x) { return x.id !== a.id; }); }); refreshUser(); }
+            } catch (e) { IC.toast(mensajeError(e, "No se pudo eliminar la cuenta."), "err"); return; }
+            IC.toast("Cuenta eliminada"); navigate();
+          } }] });
       }); });
     } };
   }
@@ -771,7 +851,7 @@
 
   /* ---------- NUEVA OPERACIÓN ---------- */
   function viewNewOp() {
-    var state = { step: 0, type: "efectivizar", cardId: (user.cards.find(function (c) { return c.primary; }) || user.cards[0] || {}).id, accountId: (user.accounts.find(function (a) { return a.primary; }) || user.accounts[0] || {}).id, amount: Math.min(1000, P.maxAmount || 30000) };
+    var state = { step: 0, type: "efectivizar", cardId: (user.cards.find(function (c) { return c.primary; }) || user.cards[0] || {}).id, accountId: (user.accounts.find(function (a) { return a.primary; }) || user.accounts[0] || {}).id, amount: Math.max(P.minAmount || 100, Math.min(1000, P.maxAmount || 30000)) };
     var html = '<div class="wizard" style="max-width:900px"><div class="wizard-top"><div class="wz-steps">' + ["TIPO", "OPERACIÓN", "COMPLETADO"].map(function (l, i) { return '<div class="wz-step"><i>' + (i + 1) + "</i>" + l + "</div>" + (i < 2 ? '<div class="wz-line"></div>' : ""); }).join("") + '</div></div><div class="card" id="body"></div></div>';
     return { title: "Nueva Operación", html: html, mount: function (el) {
       var body = el.querySelector("#body");
@@ -823,8 +903,10 @@
           function calc() {
             var a = Math.max(min, Math.min(max, Number(body.querySelector("#amount").value) || 0));
             state.amount = a;
-            var c = IC.commission(a);
-            body.querySelector("#calc").innerHTML = '<div class="r"><span>Monto a cargar en tu tarjeta</span><b>' + IC.money(a) + '</b></div><div class="r"><span>Comisión (' + c.pct + '%)</span><b>- ' + IC.money(c.commission) + '</b></div><div class="r total"><span>' + (state.type === "autopago" ? "Se abona a tu tarjeta" : "Recibes en tu cuenta") + '</span><span class="v">' + IC.money(c.net) + "</span></div>";
+            var c = comisionCliente(a), base = Number(reglas().base);
+            body.querySelector("#calc").innerHTML = '<div class="r"><span>Monto a cargar en tu tarjeta</span><b>' + IC.money(a) + '</b></div>' +
+              (c.pct < base ? '<div class="r ben"><span>' + ic("gift", 14) + " Tu beneficio " + esc(beneficio().bienvenida ? "de bienvenida" : NIVELES[beneficio().nivel]) + '</span><b>' + fmtPct(c.pct) + " en vez de " + fmtPct(base) + "</b></div>" : "") +
+              '<div class="r"><span>Comisión (' + fmtPct(c.pct) + ')</span><b>- ' + IC.money(c.commission) + '</b></div><div class="r total"><span>' + (state.type === "autopago" ? "Se abona a tu tarjeta" : "Recibes en tu cuenta") + '</span><span class="v">' + IC.money(c.net) + "</span></div>";
           }
           body.querySelector("#amount").addEventListener("input", function () { body.querySelector("#range").value = this.value; calc(); });
           body.querySelector("#range").addEventListener("input", function () { body.querySelector("#amount").value = this.value; calc(); });
@@ -858,7 +940,7 @@
               return;
             }
             btn.disabled = true; btn.textContent = "Creando...";
-            var c = IC.commission(state.amount);
+            var c = comisionCliente(state.amount);
             var op = { id: IC.uid("op"), code: IC.opCode(), type: state.type, cardId: state.cardId, accountId: state.accountId, amount: state.amount, commissionPct: c.pct, commission: c.commission, net: c.net, status: "pend_pago", createdAt: Date.now(), history: [{ at: Date.now(), status: "pend_pago", text: "Operación creada" }] };
             try {
               if (NUBE) {
@@ -872,7 +954,7 @@
               }
             } catch (err) {
               btn.disabled = false; btn.textContent = "Confirmar operación ›";
-              IC.toast("No se pudo crear la operación. Revisa tu conexión.", "err"); return;
+              IC.toast(mensajeError(err, "No se pudo crear la operación."), "err"); return;
             }
             notify("Operación " + op.code + " creada", "Realiza el pago con tu tarjeta para continuar.");
             if (window.ICCookies) ICCookies.evento("operacion_creada", { value: Number(op.amount || state.amount) || 0, currency: "PEN" });
@@ -954,6 +1036,75 @@
     return { title: "Comprobantes", html: html, mount: function (el) { el.querySelector("#print").addEventListener("click", function () { window.print(); }); } };
   }
 
+  /* ---------- PROGRAMA DE BENEFICIOS ---------- */
+  var BEN = CFG.beneficios || {};
+  var NIVELES = { basico: "Cliente", frecuente: "Frecuente", vip: "VIP" };
+  function fmtPct(n) { return (Math.round(Number(n) * 100) / 100) + "%"; }
+  function reglas() {
+    var r = user.beneficio && user.beneficio.reglas;
+    if (r) return r;
+    return { base: Number(P.commissionPercent || 1), frecuente: BEN.frecuente, vip: BEN.vip, bienvenida: BEN.bienvenida,
+             frec_ops: BEN.frecOps, vip_ops: BEN.vipOps, frec_ref: BEN.frecRef, vip_ref: BEN.vipRef };
+  }
+  /* el servidor calcula el nivel; sin servidor (modo local) se calcula aquí con las mismas reglas */
+  function beneficio() {
+    if (user.beneficio) return user.beneficio;
+    var r = reglas(), ops = user.ops.filter(function (o) { return o.status === "completada"; }).length;
+    var nivel = ops >= r.vip_ops ? "vip" : ops >= r.frec_ops ? "frecuente" : "basico";
+    return { nivel: nivel, pct: nivel === "vip" ? r.vip : nivel === "frecuente" ? r.frecuente : r.base, ops: ops, referidos: 0, codigo: user.codigoReferido || null, bienvenida: false, reglas: r };
+  }
+  function comisionCliente(a) {
+    var pct = Number(beneficio().pct), c = Math.round(a * pct) / 100;
+    return { pct: pct, commission: c, net: Math.round((a - c) * 100) / 100 };
+  }
+  function viewBenefits() {
+    var b = beneficio(), r = reglas(), base = Number(r.base);
+    var enlace = location.origin + (P.registerHref || "/registro") + "?ref=" + encodeURIComponent(b.codigo || "");
+    var meta = b.nivel === "basico" ? { nombre: "Frecuente", pct: r.frecuente, ops: r.frec_ops, ref: r.frec_ref }
+             : b.nivel === "frecuente" ? { nombre: "VIP", pct: r.vip, ops: r.vip_ops, ref: r.vip_ref } : null;
+    var faltanOps = meta ? Math.max(0, meta.ops - b.ops) : 0, faltanRef = meta ? Math.max(0, meta.ref - b.referidos) : 0;
+    var avance = meta ? Math.min(100, Math.round(Math.max(b.ops / meta.ops, b.referidos / meta.ref) * 100)) : 100;
+    var msgWa = "¡Hola! Te recomiendo Impulsa Crédito para efectivizar tu tarjeta de crédito y recibir el dinero " + (P.depositTime || "el mismo día") +
+      ". Regístrate con mi código " + (b.codigo || "") + " y tu primera operación tiene comisión de " + fmtPct(r.bienvenida) + ": " + enlace;
+    var niveles = [["basico", "Cliente", "Al registrarte", base],
+                   ["frecuente", "Frecuente", r.frec_ops + " operaciones completadas o " + (r.frec_ref === 1 ? "1 amigo recomendado" : r.frec_ref + " amigos recomendados") + " que operó", r.frecuente],
+                   ["vip", "VIP", r.vip_ops + " operaciones completadas o " + r.vip_ref + " amigos recomendados que operaron", r.vip]];
+    var html = '<div class="page-h"><div class="left"><a href="#/inicio" class="icon-btn">' + ic("left", 16) + '</a><div><h2>Mis Beneficios</h2><p>Mientras más operas y más amigos recomiendas, menos comisión pagas</p></div></div></div>' +
+      '<div class="ben-hero nivel-' + b.nivel + '"><div class="ben-medalla">' + ic(b.nivel === "vip" ? "star" : "gift", 28) + '</div>' +
+        '<div class="ben-txt"><span class="ben-eti">Tu nivel</span><h3>' + NIVELES[b.nivel] + "</h3><p>Tu comisión: <b>" + fmtPct(b.pct) + "</b>" + (b.bienvenida ? " en tu primera operación (bienvenida por llegar recomendado)" : "") + "</p></div>" +
+        '<div class="ben-prog">' + (meta
+          ? '<div class="row between small"><span>Camino a <b>' + meta.nombre + "</b> (" + fmtPct(meta.pct) + ')</span><b>' + avance + '%</b></div><div class="progress"><i style="width:' + avance + '%"></i></div>' +
+            '<p class="small">Te ' + (faltanOps === 1 ? "falta 1 operación completada" : "faltan " + faltanOps + " operaciones completadas") + ", o recomendar a " + (faltanRef === 1 ? "1 amigo" : faltanRef + " amigos") + " que operen.</p>"
+          : '<p class="small"><b>¡Tienes el mejor nivel!</b> Gracias por tu confianza.</p>') + "</div></div>" +
+      '<div class="grid-2 mt-16 ben-grid">' +
+        '<div class="card"><div class="card-h"><div><h3>Recomienda y ahorra</h3><p>Comparte tu código con amigos y familiares</p></div></div>' +
+          (b.codigo
+            ? '<div class="ref-codigo"><div><span>Tu código</span><b>' + esc(b.codigo) + '</b></div><button class="btn btn-sm btn-outline-dark" id="copyCod">' + ic("copy", 14) + " Copiar</button></div>" +
+              '<div class="field mt-16"><label for="refLink">Tu enlace para compartir</label><div class="ref-link"><input id="refLink" readonly value="' + esc(enlace) + '"><button class="btn btn-sm btn-dark" id="copyLink">Copiar enlace</button></div></div>' +
+              '<a class="btn btn-primary btn-block" target="_blank" rel="noopener" href="https://wa.me/?text=' + encodeURIComponent(msgWa) + '">' + WA_SVG + " Compartir por WhatsApp</a>" +
+              '<ol class="ref-pasos"><li>Tu amigo se registra con tu código o tu enlace.</li><li>Su primera operación tiene comisión de <b>' + fmtPct(r.bienvenida) + "</b>.</li><li>Cuando la completa, suma para tu nivel: con " + (r.frec_ref === 1 ? "<b>1 amigo</b>" : "<b>" + r.frec_ref + " amigos</b>") + " eres Frecuente y con <b>" + r.vip_ref + "</b>, VIP.</li></ol>" +
+              '<div class="ref-cuenta"><b>' + b.referidos + "</b> " + (b.referidos === 1 ? "amigo recomendado ya operó" : "amigos recomendados ya operaron") + "</div>"
+            : '<p class="small text-muted">Tu código para recomendar aparecerá aquí en unos minutos.</p>') +
+        "</div>" +
+        '<div class="card"><div class="card-h"><div><h3>Niveles y comisión</h3><p>Se aplica sola la comisión más baja que te corresponda</p></div></div><div class="niveles">' +
+          niveles.map(function (n) {
+            return '<div class="nivel' + (n[0] === b.nivel ? " actual" : "") + '"><div><b>' + n[1] + (n[0] === b.nivel ? ' <span class="status verified">TU NIVEL</span>' : "") + "</b><span>" + esc(n[2]) + "</span></div><strong>" + fmtPct(n[3]) + "</strong></div>";
+          }).join("") + "</div>" +
+          '<p class="small text-muted mt-16">Ejemplo con ' + IC.money(5000) + ": pagas " + IC.money(5000 * base / 100) + " de comisión como Cliente y " + IC.money(5000 * r.vip / 100) + " como VIP.</p>" +
+          (BEN.extra ? '<p class="small text-muted mt-8">' + esc(BEN.extra) + "</p>" : "") +
+        "</div></div>";
+    return { title: "Mis Beneficios", html: html, mount: function (el) {
+      function copiar(texto, ok) {
+        (navigator.clipboard ? navigator.clipboard.writeText(texto) : Promise.reject()).then(function () { IC.toast(ok); }, function () {
+          var i = el.querySelector("#refLink"); if (i) { i.select(); try { document.execCommand("copy"); IC.toast(ok); } catch (e) {} }
+        });
+      }
+      var c1 = el.querySelector("#copyCod"), c2 = el.querySelector("#copyLink");
+      if (c1) c1.addEventListener("click", function () { copiar(b.codigo, "Código copiado"); });
+      if (c2) c2.addEventListener("click", function () { copiar(enlace, "Enlace copiado"); });
+    } };
+  }
+
   /* ---------- AJUSTES ---------- */
   function viewSettings() {
     var html = '<div class="page-h"><div><h2>Ajustes</h2><p>Administra tu perfil y tu seguridad</p></div></div><div class="settings-grid">' +
@@ -1005,5 +1156,31 @@
     }
     renderShell();
     navigate();
+    if (NUBE) {
+      setInterval(revisarAvisos, 45000);
+      document.addEventListener("visibilitychange", function () { if (!document.hidden) revisarAvisos(); });
+    }
   })();
+
+  /* ---------- avisos nuevos: la campana se pone roja sin recargar la página ---------- */
+  var revisando = false;
+  async function revisarAvisos() {
+    if (!NUBE || document.hidden || revisando) return;
+    revisando = true;
+    try {
+      var nuevos = await IC.cloud.revisarAvisos();
+      if (nuevos > 0) {
+        try { user = await IC.cloud.recargar(); } catch (e) {}
+        renderShell();
+        var bb = document.getElementById("bellBtn");
+        bb.classList.remove("timbre"); void bb.offsetWidth; bb.classList.add("timbre");
+        IC.toast(nuevos === 1 ? "Tienes una notificación nueva" : "Tienes " + nuevos + " notificaciones nuevas");
+        // se refresca la pantalla solo si no hay un formulario a medio llenar
+        var ruta = (location.hash || "#/inicio").slice(1).split("?")[0];
+        var segura = ["/inicio", "/tarjetas", "/cuentas", "/historial", "/comprobantes", "/beneficios"].indexOf(ruta) >= 0 ||
+                     /^\/operacion\/./.test(ruta) || (ruta === "/identificacion" && ["review", "verified"].indexOf(user.identity.status) >= 0);
+        if (segura) navigate();
+      }
+    } finally { revisando = false; }
+  }
 })();

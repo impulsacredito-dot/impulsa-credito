@@ -768,3 +768,32 @@
 .ad-lista .txt .meta{flex-wrap:wrap;row-gap:3px;}
 .ad-lista .txt .det{white-space:normal;}
 .ad-lista .txt .fila1{color:var(--ad-texto);font-size:inherit;}
+
+/* ---------- operaciones por WhatsApp y niveles de cliente ---------- */
+.ad-canal{display:inline-flex;align-items:center;gap:4px;margin-left:6px;vertical-align:1px;font-size:.62rem;font-weight:800;letter-spacing:.03em;padding:2px 7px;border-radius:999px;background:#dcfce7;color:#128c7e;}
+.ad-canal svg{width:11px;height:11px;}
+.ad-nivel{display:inline-flex;align-items:center;font-size:.64rem;font-weight:800;letter-spacing:.04em;padding:3px 8px;border-radius:999px;vertical-align:1px;}
+.ad-nivel.frecuente{background:#ecfdf5;color:#047857;border:1px solid #c9f2de;}
+.ad-nivel.vip{background:linear-gradient(135deg,#fef3c7,#fde68a);color:#854d0e;border:1px solid #f8e6b0;}
+.ad-360-cab .chips .ad-nivel{font-size:.72rem;padding:5px 11px;}
+.ad-btn-wa{display:inline-flex;align-items:center;gap:7px;white-space:nowrap;}
+.ad-btn-wa svg{width:15px;height:15px;}
+.ad-aviso-wa{display:flex;gap:10px;align-items:flex-start;margin:0 0 14px;padding:12px 14px;border-radius:12px;background:#f0fdf4;border:1px solid #bbf7d0;font-size:.82rem;color:#14532d;}
+.ad-aviso-wa svg{width:18px;height:18px;flex:none;color:#128c7e;margin-top:1px;}
+.ad-aviso-wa div{display:grid;gap:2px;}
+.ad-aviso-wa span{font-size:.74rem;color:#3f6b52;}
+.ad-aviso-wa p{margin:4px 0 0;color:#14532d;}
+.modal.ad-modal-ancho{max-width:640px;}
+.ad-form-wa fieldset{border:1px solid var(--ad-borde-2,#eef2ef);border-radius:14px;padding:12px 14px 4px;margin:0 0 12px;}
+.ad-form-wa legend{font-size:.7rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--ad-tenue,#8a978f);padding:0 6px;}
+.ad-form-wa .field{margin-bottom:12px;}
+.ad-form-wa .field label .muted{font-weight:500;}
+.ad-form-wa textarea{width:100%;resize:vertical;}
+.ad-form-2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px;}
+.ad-calc-wa{display:grid;grid-template-columns:1fr auto;gap:4px 10px;align-content:center;margin-bottom:12px;padding:10px 12px;border-radius:12px;background:#f8faf9;border:1px solid var(--ad-borde-2,#eef2ef);font-size:.8rem;}
+.ad-calc-wa b{text-align:right;font-variant-numeric:tabular-nums;}
+.ad-calc-wa b.verde{color:var(--ad-verde-txt,#15803d);}
+.ad-radios{display:grid;gap:8px;margin-bottom:12px;}
+.ad-radios label{display:flex;gap:8px;align-items:center;font-size:.86rem;cursor:pointer;}
+.ad-radios input{accent-color:#16a34a;}
+@media (max-width:560px){ .ad-form-2{grid-template-columns:1fr;} .ad-btn-wa{width:100%;justify-content:center;} }

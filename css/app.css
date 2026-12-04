@@ -680,3 +680,85 @@ button{font-family:inherit;}
 .falta-aviso ul{margin:6px 0 0;padding-left:18px;}
 .falta-aviso li{margin:2px 0;}
 @media (max-width:520px){ .wizard-top #wzLabel{display:none;} }
+
+/* ------------------------------------------------------------
+   Diciembre 2026: campana, tarjetas rechazadas, fotos y beneficios
+------------------------------------------------------------ */
+.mb-16{margin-bottom:16px;}
+.icon-btn .n{background:#dc2626;color:#fff;box-shadow:0 0 0 2px #fff;}
+.icon-btn.alerta{color:#dc2626;border-color:#fecaca;background:#fef2f2;}
+.icon-btn.alerta:hover{background:#fee2e2;color:#b91c1c;}
+.icon-btn.timbre svg{animation:timbre .9s ease-in-out 2;transform-origin:50% 10%;}
+@keyframes timbre{0%,100%{transform:rotate(0);}15%{transform:rotate(16deg);}30%{transform:rotate(-14deg);}45%{transform:rotate(10deg);}60%{transform:rotate(-8deg);}75%{transform:rotate(4deg);}}
+@media (prefers-reduced-motion:reduce){.icon-btn.timbre svg{animation:none;}}
+
+.status.rejected{background:#fee2e2;color:#b91c1c;}
+.card-item.rechazada{border-color:#fecaca;}
+.card-item.rechazada .cc{filter:grayscale(.85);opacity:.8;}
+.rechazo{margin-top:12px;border:1px solid #fecaca;background:#fef2f2;border-radius:12px;padding:12px 14px;color:#7f1d1d;font-size:.8rem;line-height:1.5;}
+.rechazo-h{display:flex;gap:7px;align-items:center;margin-bottom:4px;color:#b91c1c;}
+.rechazo p{margin:0 0 10px;}
+.rechazo .btn{display:flex;align-items:center;justify-content:center;gap:6px;}
+.card-item .foot .btn{display:inline-flex;align-items:center;gap:6px;}
+
+.foto-ver{display:grid;gap:10px;place-items:center;min-height:140px;margin-top:12px;}
+.foto-ver img{width:100%;border-radius:12px;border:1px solid var(--line);background:#fff;}
+.spin{display:inline-block;width:28px;height:28px;border-radius:50%;border:3px solid rgba(148,163,155,.35);border-top-color:var(--green);animation:icSpin .8s linear infinite;}
+@keyframes icSpin{to{transform:rotate(360deg);}}
+.sin-foto{font-size:.78rem;color:#9fb3a8;text-align:center;padding:10px;line-height:1.5;}
+
+.calc .r.ben{color:var(--green-dark);font-weight:700;}
+.calc .r.ben span{display:inline-flex;align-items:center;gap:6px;}
+
+/* aviso del programa en Inicio */
+.ben-teaser{display:flex;align-items:center;gap:14px;margin-top:16px;padding:14px 16px;border-radius:16px;border:1px solid #bbf7d0;
+  background:linear-gradient(100deg,#f0fdf4,#ffffff 70%);color:inherit;text-decoration:none;transition:border-color .2s,box-shadow .2s;}
+.ben-teaser:hover{border-color:var(--green);box-shadow:var(--shadow-soft);}
+.ben-teaser .ic{flex:none;width:40px;height:40px;border-radius:12px;display:grid;place-items:center;background:var(--green);color:#08130c;}
+.ben-teaser div{flex:1;min-width:0;display:grid;gap:2px;}
+.ben-teaser b{font-size:.9rem;}
+.ben-teaser span{font-size:.78rem;color:var(--muted);}
+.ben-teaser.nivel-vip .ic{background:linear-gradient(135deg,#f5d77a,#c9a227);}
+
+/* Mis Beneficios */
+.ben-hero{display:grid;grid-template-columns:auto minmax(0,1fr) minmax(0,1.1fr);gap:20px;align-items:center;padding:22px 24px;border-radius:20px;
+  background:radial-gradient(120% 140% at 100% 0%,rgba(34,197,94,.35) 0%,#0f1613 55%,#0b0f0d 100%);color:#fff;box-shadow:var(--shadow-soft);}
+.ben-hero.nivel-vip{background:radial-gradient(120% 140% at 100% 0%,rgba(201,162,39,.45) 0%,#17130a 55%,#0b0a07 100%);}
+.ben-medalla{width:64px;height:64px;border-radius:18px;display:grid;place-items:center;background:var(--green);color:#08130c;}
+.ben-hero.nivel-vip .ben-medalla{background:linear-gradient(135deg,#f5d77a,#c9a227);}
+.ben-eti{font-size:.68rem;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:#9fb3a8;}
+.ben-txt h3{margin:2px 0 4px;font-size:1.6rem;color:#fff;}
+.ben-txt p{margin:0;font-size:.86rem;color:#d1ddd6;}
+.ben-txt p b{color:#4ade80;font-size:1rem;}
+.ben-hero.nivel-vip .ben-txt p b{color:#f5d77a;}
+.ben-prog{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.1);border-radius:14px;padding:14px 16px;}
+.ben-prog .progress{background:rgba(255,255,255,.12);margin:8px 0;}
+.ben-prog p{margin:0;color:#d1ddd6;}
+.ben-grid{align-items:start;}
+.ref-codigo{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 16px;border-radius:14px;border:1px dashed var(--green);background:#f0fdf4;}
+.ref-codigo span{display:block;font-size:.7rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);}
+.ref-codigo b{font-family:ui-monospace,Menlo,monospace;font-size:1.35rem;letter-spacing:.12em;color:var(--green-dark);}
+.ref-codigo .btn,.ref-link .btn{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;}
+.ref-link{display:flex;gap:8px;}
+.ref-link input{flex:1;min-width:0;font-size:.8rem;}
+.ref-pasos{margin:16px 0 0;padding-left:20px;font-size:.84rem;line-height:1.6;color:#334039;}
+.ref-cuenta{margin-top:14px;padding:12px 14px;border-radius:12px;background:#f8faf9;border:1px solid var(--line);font-size:.84rem;}
+.ref-cuenta b{font-size:1.1rem;color:var(--green-dark);}
+.niveles{display:grid;gap:10px;}
+.nivel{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 14px;border:1px solid var(--line);border-radius:14px;}
+.nivel div{display:grid;gap:3px;min-width:0;}
+.nivel div b{font-size:.92rem;display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
+.nivel div span{font-size:.78rem;color:var(--muted);}
+.nivel strong{font-size:1.3rem;color:var(--green-dark);white-space:nowrap;}
+.nivel.actual{border-color:var(--green);background:#f0fdf4;box-shadow:0 0 0 3px rgba(34,197,94,.12);}
+@media (max-width:900px){
+  .ben-hero{grid-template-columns:auto minmax(0,1fr);}
+  .ben-prog{grid-column:1/-1;}
+}
+@media (max-width:560px){
+  .ben-hero{padding:18px;gap:14px;}
+  .ben-medalla{width:52px;height:52px;border-radius:14px;}
+  .ben-txt h3{font-size:1.3rem;}
+  .ref-link{flex-direction:column;}
+  .ref-codigo b{font-size:1.15rem;}
+}

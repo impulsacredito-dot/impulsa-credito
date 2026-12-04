@@ -61,10 +61,10 @@
   /* Puestos y permisos. La protección real está en Supabase (supabase-equipo-roles.sql):
      aquí solo se muestran los botones que cada puesto puede usar. */
   var PERMISOS = {
-    supervisor:   ["ver_fotos", "ver_contacto", "ver_cuentas", "revisar", "pagar", "notas", "ver_reclamos", "gestionar_reclamos", "auditoria", "exportar"],
-    verificador:  ["ver_fotos", "ver_contacto", "revisar", "notas", "ver_reclamos", "gestionar_reclamos"],
-    tesoreria:    ["ver_contacto", "ver_cuentas", "pagar", "notas", "exportar"],
-    soporte:      ["ver_contacto", "notas", "ver_reclamos", "gestionar_reclamos"],
+    supervisor:   ["ver_fotos", "ver_contacto", "ver_cuentas", "revisar", "pagar", "notas", "ver_reclamos", "gestionar_reclamos", "auditoria", "exportar", "registrar_ops"],
+    verificador:  ["ver_fotos", "ver_contacto", "revisar", "notas", "ver_reclamos", "gestionar_reclamos", "registrar_ops"],
+    tesoreria:    ["ver_contacto", "ver_cuentas", "pagar", "notas", "exportar", "registrar_ops"],
+    soporte:      ["ver_contacto", "notas", "ver_reclamos", "gestionar_reclamos", "registrar_ops"],
     cumplimiento: ["ver_fotos", "ver_contacto", "ver_cuentas", "ver_reclamos", "auditoria", "exportar"],
     consulta:     []
   };
@@ -254,6 +254,7 @@
       t = await Promise.all(["perfiles", "documentos", "tarjetas", "cuentas", "operaciones"].map(traerTodo));
     }
     var perfiles = t[0] || [], docs = t[1] || [], tarj = t[2] || [], ctas = t[3] || [], lista = t[4] || [];
+    docs = docs.filter(function (d) { return !d.archivada; });   // fotos que el cliente retiró para volver a subirlas
     var notas = [];
     try { notas = await traerTodo("notas_cliente"); hay.notas = true; } catch (e) { hay.notas = false; }
     datos.atencion = {}; hay.atencion = false;
@@ -278,9 +279,14 @@
       return c;
     });
     datos.porId = porId; datos.ops = lista; datos.docs = docs; datos.tarjetas = tarj;
+    /* programa de beneficios: quién recomendó a quién y en qué nivel está cada cliente */
+    var porCodigo = {};
+    datos.clientes.forEach(function (c) { c.referidos = []; c.recomendadoPor = null; if (c.perfil.codigo_referido) porCodigo[c.perfil.codigo_referido] = c; });
+    datos.clientes.forEach(function (c) { var r = c.perfil.referido_por && porCodigo[c.perfil.referido_por]; if (r && r !== c) { r.referidos.push(c); c.recomendadoPor = r; } });
+    datos.clientes.forEach(function (c) { c.nivel = nivelDe(c); });
     var p = [];
     docs.forEach(function (d) { if (d.estado === "en_revision") p.push({ clase: "identidad", tabla: "documentos", fila: d, cliente: porId[d.user_id] }); });
-    tarj.forEach(function (x) { if (x.estado === "en_revision") p.push({ clase: "tarjeta", tabla: "tarjetas", fila: x, cliente: porId[x.user_id] }); });
+    tarj.forEach(function (x) { if (x.estado === "en_revision" && !x.archivada) p.push({ clase: "tarjeta", tabla: "tarjetas", fila: x, cliente: porId[x.user_id] }); });
     p.sort(function (a, b) { return new Date(a.fila.creado_en) - new Date(b.fila.creado_en); });
     datos.pendientes = p;
   }
@@ -1024,6 +1030,7 @@
           '<button class="ad-cerrar" id="adDrCerrar" aria-label="Cerrar">×</button></header>' +
         '<div class="ad-drawer-cuerpo">' +
           '<div class="ad-drawer-total"><span>' + (completada(op) ? "Depositado al cliente" : pendiente(op) ? "Por depositar al cliente" : "Monto que iba a recibir") + "</span><b>" + dinero(op.neto) + "</b></div>" +
+          (op.canal === "whatsapp" ? '<div class="ad-aviso-wa">' + ICO.wa + "<div><b>Atendida por WhatsApp</b>" + (op.registrado_por ? "<span>Registrada por " + esc(op.registrado_por) + "</span>" : "") + (op.nota ? "<p>" + esc(op.nota) + "</p>" : "") + "</div></div>" : "") +
           '<p class="ad-bloque-tit">Cliente</p><dl class="ad-filas">' + fila("Nombre", op.nombre) + fila("DNI", op.documento) + fila("Celular", op.celular) + "</dl>" +
           '<p class="ad-bloque-tit">Dinero</p><dl class="ad-filas">' + fila("Cobrado a la tarjeta", dinero(op.monto)) + fila("Comisión", dinero(op.comision)) + fila("Recibe", dinero(op.neto)) + "</dl>" +
           '<p class="ad-bloque-tit">Tarjeta y cuenta de destino</p><dl class="ad-filas">' + fila("Tarjeta", (op.banco_tarjeta || "—") + " ···· " + (op.ultimos4 || "")) + fila("Banco de destino", op.banco_cuenta) +
@@ -1409,7 +1416,10 @@
         '<div class="quien"><h2>' + esc(nombre(c)) + '</h2><p class="ad-meta">' + esc((p.tipo_doc || "DNI") + " " + (p.documento || "")) + " · " + esc(p.celular || "sin celular") + " · " + esc(p.email || "sin correo") + "</p>" +
           '<div class="chips">' + chip(estadoIdentidad(c)) +
             '<span class="ad-chip">' + plural(c.tarjetas.filter(function (t) { return t.estado === "verificada"; }).length, "tarjeta verificada", "tarjetas verificadas") + "</span>" +
-            '<span class="ad-chip">' + plural(c.cuentas.length, "cuenta", "cuentas") + "</span>" +
+            '<span class="ad-chip">' + plural(c.cuentas.filter(function (a) { return !a.archivada; }).length, "cuenta", "cuentas") + "</span>" +
+            (c.nivel && c.nivel !== "basico" ? '<span class="ad-nivel ' + c.nivel + '">Cliente ' + NIVEL[c.nivel] + "</span>" : "") +
+            (c.recomendadoPor ? '<span class="ad-chip">Recomendado por ' + esc(nombre(c.recomendadoPor)) + "</span>" : "") +
+            (c.referidos && c.referidos.length ? '<span class="ad-chip">Recomendó a ' + plural(c.referidos.length, "persona", "personas") + "</span>" : "") +
             '<span class="ad-chip">Cliente desde ' + esc(fecha(p.creado_en)) + '</span><span class="ad-chip">Activo ' + esc(hace(c.ultima)) + "</span></div></div>" +
         '<div class="ad-360-acciones">' + atencionHTML(c, true) +
           (verContacto() ? '<button class="btn btn-outline-dark btn-sm ad-wa" id="adWaFicha">' + ICO.wa + " WhatsApp</button>" : "") + "</div></div>" +
@@ -1426,11 +1436,11 @@
             '<p class="ad-bloque-tit">Tarjetas</p>' +
             (c.tarjetas.length ? c.tarjetas.map(function (t) {
               var fs = [["Frente o estado de cuenta", t.foto_frontal], ["Reverso", t.foto_posterior]].filter(function (x) { return x[1]; });
-              return '<div class="ad-sub-bloque"><p class="ad-detalle" style="margin:0"><b>' + esc(t.banco || "") + "</b> " + esc(t.marca || "") + " ····" + esc(t.ultimos4 || "") + " · Titular: " + esc(t.titular || "—") + (t.principal ? " · principal" : "") + " " + chip(t.estado) + "</p>" +
+              return '<div class="ad-sub-bloque"><p class="ad-detalle" style="margin:0"><b>' + esc(t.banco || "") + "</b> " + esc(t.marca || "") + " ····" + esc(t.ultimos4 || "") + " · Titular: " + esc(t.titular || "—") + (t.principal ? " · principal" : "") + " " + chip(t.estado) + (t.archivada ? ' <span class="ad-chip">Eliminada por el cliente</span>' : "") + "</p>" +
                 (verFotos() && fs.length ? fotosHTML(fs) : "") + "</div>";
             }).join("") : '<p class="ad-sub">Todavía no registró ninguna tarjeta.</p>') +
             '<p class="ad-bloque-tit">Cuentas donde recibe el dinero</p>' +
-            (c.cuentas.length ? c.cuentas.map(function (a) { return '<dl class="ad-filas ad-sub-bloque">' + fila("Banco", a.banco) + fila("Número", a.numero) + fila("Tipo", (a.tipo || "") + " · " + (a.moneda || "")) + (puede("ver_cuentas") ? fila("CCI", a.cci) : "") + fila("Titular", a.titular) + "</dl>"; }).join("")
+            (c.cuentas.length ? c.cuentas.map(function (a) { return '<dl class="ad-filas ad-sub-bloque">' + fila("Banco", (a.banco || "") + (a.archivada ? " · eliminada por el cliente" : "")) + fila("Número", a.numero) + fila("Tipo", (a.tipo || "") + " · " + (a.moneda || "")) + (puede("ver_cuentas") ? fila("CCI", a.cci) : "") + fila("Titular", a.titular) + "</dl>"; }).join("")
                               : '<p class="ad-sub">Todavía no registró ninguna cuenta.</p>') +
           "</section>" +
           '<section class="ad-card"><div class="ad-card-tit"><div><h3>Operaciones</h3><p>' + plural(c.ops.length, "operación", "operaciones") + " · toca una para ver el detalle</p></div></div>" +
@@ -1483,11 +1493,14 @@
     cont.innerHTML =
       '<div class="ad-barra"><div class="ad-buscador">' + ICO.buscar + '<input id="adBuscarOps" type="search" aria-label="Buscar operaciones" placeholder="Buscar por código, cliente, DNI o tarjeta" value="' + esc(ops.q) + '"></div>' +
         '<div class="ad-filtros">' + filtros.map(function (x) { return '<button class="ad-filtro' + (ops.filtro === x[0] ? " on" : "") + '" data-fo="' + x[0] + '">' + x[1] + '<span class="n">' + x[2] + "</span></button>"; }).join("") + "</div>" +
-        (puede("exportar") ? '<button class="ad-boton-sec ad-excel" id="adExpOps">' + ICO.excel + "<span>Excel</span></button>" : "") + "</div>" +
+        (puede("exportar") ? '<button class="ad-boton-sec ad-excel" id="adExpOps">' + ICO.excel + "<span>Excel</span></button>" : "") +
+        (puede("registrar_ops") ? '<button class="btn btn-primary btn-sm ad-btn-wa" id="adNuevaWa">' + ICO.wa + " Registrar por WhatsApp</button>" : "") + "</div>" +
       (lista.length
         ? '<div class="ad-tabla-wrap"><table class="ad-tabla cards"><thead><tr>' + th("Código", "codigo", ops) + th("Cliente") + th("Monto", "monto", ops, "dinero") + th("Comisión", null, null, "dinero") + th("Recibe", null, null, "dinero") + th("Estado") + th("Fecha", "fecha", ops) + (puede("pagar") ? th("") : "") + "</tr></thead><tbody>" +
             vis.map(function (o, i) {
-              return '<tr class="fila-link" tabindex="0" data-k="' + i + '"><td data-label="Código"><b>' + esc(o.codigo || "") + '</b></td><td data-label="Cliente">' + esc(o.nombre || "") + '<span class="ad-sub">' + esc(o.documento || "") + "</span></td>" +
+              var cli = o.user_id && datos.porId[o.user_id];
+              return '<tr class="fila-link" tabindex="0" data-k="' + i + '"><td data-label="Código"><b>' + esc(o.codigo || "") + "</b>" + (o.canal === "whatsapp" ? '<span class="ad-canal">' + ICO.wa + "WhatsApp</span>" : "") + "</td>" +
+                '<td data-label="Cliente">' + esc(o.nombre || "") + (cli && cli.nivel && cli.nivel !== "basico" ? ' <span class="ad-nivel ' + cli.nivel + '">' + NIVEL[cli.nivel] + "</span>" : "") + '<span class="ad-sub">' + esc(o.documento || "") + "</span></td>" +
                 '<td class="dinero" data-label="Monto">' + dinero(o.monto) + '</td><td class="dinero" data-label="Comisión">' + dinero(o.comision) + '</td><td class="dinero" data-label="Recibe"><b>' + dinero(o.neto) + "</b></td>" +
                 '<td data-label="Estado">' + chip(o.estado) + '</td><td class="fecha" data-label="Fecha">' + esc(fecha(o.creado_en)) + "</td>" +
                 (puede("pagar") ? '<td data-label="">' + (pendiente(o) ? '<button class="btn btn-primary btn-sm" data-pagar="' + i + '">Depositar</button>' : '<span class="ad-sub">Ver ›</span>') + "</td>" : "") + "</tr>";
@@ -1496,6 +1509,7 @@
     enlazarBuscador("adBuscarOps", function (v) { ops.q = v; ops.pag = 1; });
     cont.querySelectorAll("[data-fo]").forEach(function (b) { b.addEventListener("click", function () { ops.filtro = b.dataset.fo; ops.pag = 1; render(); }); });
     if ($("adExpOps")) $("adExpOps").addEventListener("click", function () { descargarCSV("operaciones-" + sufijoRango(ops.rango), filasOperaciones(lista)); });
+    if ($("adNuevaWa")) $("adNuevaWa").addEventListener("click", formOperacionWa);
     enlazarOrden(cont, ops); enlazarPaginador(cont, "ops", ops);
     filasClicables(cont, function (k) { abrirOperacion(vis[+k]); });
     cont.querySelectorAll("[data-pagar]").forEach(function (b) { b.addEventListener("click", function () { abrirOperacion(vis[+b.dataset.pagar]); }); });
@@ -1601,7 +1615,7 @@
   function agregarTrabajador() {
     IC.modal({
       title: "Agregar trabajador",
-      html: '<p class="muted">Elige qué podrá hacer. Ninguno de estos accesos marca depósitos ni descarga datos.</p>' +
+      html: '<p class="muted">Elige su puesto: cada uno tiene solo los permisos de su función.</p>' +
         '<div class="field mt-8"><label for="eqNombre">Nombre</label><input id="eqNombre" maxlength="80" placeholder="Ej. Lucía Ramos" autocomplete="off"></div>' +
         '<div class="field"><label for="eqPuesto">Puesto de trabajo</label><input id="eqPuesto" maxlength="60" placeholder="Ej. Asesora comercial" autocomplete="off"></div>' +
         elegirRolHTML("eqRol", "consulta") +
@@ -1774,6 +1788,106 @@
     });
   }
 
+  /* ---------- programa de beneficios (mismas reglas que js/config.js y Supabase) ---------- */
+  var NIVEL = { basico: "Cliente", frecuente: "Frecuente", vip: "VIP" };
+  function nivelDe(c) {
+    var B = CFG.beneficios || {}, ops = c.ops.filter(completada).length;
+    var ref = (c.referidos || []).filter(function (r) { return r.ops.some(completada); }).length;
+    if (ops >= (B.vipOps || 10) || ref >= (B.vipRef || 3)) return "vip";
+    if (ops >= (B.frecOps || 3) || ref >= (B.frecRef || 1)) return "frecuente";
+    return "basico";
+  }
+
+  /* ---------- operación atendida solo por WhatsApp (cliente sin cuenta en la web) ---------- */
+  function formOperacionWa() {
+    var PL = CFG.platform || {}, bancos = (PL.banks || []).map(function (b) { return b.name; });
+    var min = Number(PL.minAmount || 1), max = Number(PL.maxAmount || 30000), pctBase = Number(PL.commissionPercent || 1);
+    function opciones(l) { return l.map(function (b) { return "<option>" + esc(b) + "</option>"; }).join(""); }
+    function campo(id, label, control, clase) { return '<div class="field' + (clase ? " " + clase : "") + '"><label for="' + id + '">' + label + "</label>" + control + "</div>"; }
+    var bg = IC.modal({
+      title: "Registrar operación por WhatsApp",
+      html: '<p class="muted" style="margin-bottom:14px">Para clientes que no quieren registrarse en la web. Queda en Operaciones con la etiqueta <b>WhatsApp</b> y en la Auditoría.</p>' +
+        '<form id="adFormWa" class="ad-form-wa" novalidate>' +
+          '<fieldset><legend>Cliente</legend>' +
+            campo("waNombre", "Nombre completo", '<input id="waNombre" maxlength="80" autocomplete="off" placeholder="Como figura en su DNI">') +
+            '<div class="ad-form-2">' + campo("waDoc", 'DNI o CE <span class="muted">· opcional</span>', '<input id="waDoc" inputmode="numeric" maxlength="12" autocomplete="off">') +
+              campo("waCel", "Celular (WhatsApp)", '<input id="waCel" inputmode="tel" maxlength="9" autocomplete="off" placeholder="9XXXXXXXX">') + "</div>" +
+            '<p class="ad-campo-nota hidden" id="waYa"></p>' +
+          "</fieldset>" +
+          '<fieldset><legend>Operación</legend><div class="ad-form-2">' +
+            campo("waTipo", "Tipo", '<select id="waTipo"><option value="efectivizar">Efectivización</option><option value="autopago">Autopago de tarjeta</option></select>') +
+            campo("waMonto", "Monto a cobrar (S/)", '<input id="waMonto" type="number" min="' + min + '" max="' + max + '" step="0.01" inputmode="decimal" placeholder="Desde ' + min + '">') +
+            campo("waPct", "Comisión (%)", '<input id="waPct" type="number" min="0" max="20" step="0.05" value="' + pctBase + '">') +
+            '<div class="ad-calc-wa" id="waCalc" aria-live="polite"></div>' +
+          "</div></fieldset>" +
+          '<fieldset><legend>Tarjeta y depósito</legend><div class="ad-form-2">' +
+            campo("waBancoT", "Banco de la tarjeta", '<select id="waBancoT"><option value="">Elegir…</option>' + opciones(bancos) + "</select>") +
+            campo("waUlt4", 'Últimos 4 dígitos <span class="muted">· opcional</span>', '<input id="waUlt4" inputmode="numeric" maxlength="4" autocomplete="off">') +
+            campo("waBancoC", "Banco de destino", '<select id="waBancoC"><option value="">Elegir…</option>' + opciones(bancos) + "</select>") +
+            campo("waCuenta", "N.° de cuenta o CCI", '<input id="waCuenta" inputmode="numeric" maxlength="24" autocomplete="off">') +
+          "</div></fieldset>" +
+          (puede("pagar")
+            ? '<fieldset><legend>Estado</legend><div class="ad-radios"><label><input type="radio" name="waEstado" value="pend_pago" checked> Por pagar (aún no depositamos)</label>' +
+              '<label><input type="radio" name="waEstado" value="completada"> Ya le depositamos</label></div></fieldset>'
+            : '<p class="ad-campo-nota">Quedará <b>por pagar</b>: Tesorería o tu supervisor marcan el depósito.</p>') +
+          campo("waNota", 'Nota interna <span class="muted">· opcional</span>', '<textarea id="waNota" rows="2" maxlength="500" placeholder="Ej. Pagó con link de pago a las 3:10 p. m."></textarea>') +
+          '<p class="form-error hidden" id="waErr" role="alert"></p>' +
+        "</form>",
+      actions: [{ label: "Cancelar", cls: "btn-outline-dark" }, { label: "Registrar operación", cls: "btn-primary", keepOpen: true, onClick: function (b) { enviar(b); } }]
+    });
+    bg.querySelector(".modal").classList.add("ad-modal-ancho");
+    function v(id) { return ($(id).value || "").trim(); }
+    function calc() {
+      var m = Number(v("waMonto")) || 0, p = Number(v("waPct")) || 0, com = Math.round(m * p) / 100;
+      $("waCalc").innerHTML = m > 0 ? "<span>Comisión</span><b>" + dinero(com) + "</b><span>Recibe el cliente</span><b class=\"verde\">" + dinero(m - com) + "</b>" : '<span class="muted">Escribe el monto para ver cuánto recibe.</span>';
+      return { monto: m, pct: p, comision: com };
+    }
+    /* si el DNI ya es de un cliente registrado, se avisa: la operación se une a su ficha */
+    function revisarDni() {
+      var d = v("waDoc"), c = d && datos.clientes.filter(function (x) { return x.perfil.documento === d; })[0], n = $("waYa");
+      n.classList.toggle("hidden", !c);
+      if (c) {
+        n.innerHTML = "Este DNI es de <b>" + esc(nombre(c)) + "</b>, cliente registrado: la operación se unirá a su ficha y le llegará un aviso.";
+        if (!v("waNombre")) $("waNombre").value = nombre(c);
+        if (!v("waCel") && c.perfil.celular && /^\d{9}$/.test(c.perfil.celular)) $("waCel").value = c.perfil.celular;
+      }
+    }
+    ["waMonto", "waPct"].forEach(function (id) { $(id).addEventListener("input", calc); });
+    $("waDoc").addEventListener("input", function () { this.value = this.value.replace(/[^0-9A-Za-z]/g, "").slice(0, 12); revisarDni(); });
+    $("waCel").addEventListener("input", function () { this.value = this.value.replace(/\D/g, "").slice(0, 9); });
+    $("waUlt4").addEventListener("input", function () { this.value = this.value.replace(/\D/g, "").slice(0, 4); });
+    $("waCuenta").addEventListener("input", function () { this.value = this.value.replace(/[^0-9-]/g, "").slice(0, 24); });
+    calc();
+    setTimeout(function () { $("waNombre").focus(); }, 60);
+
+    async function enviar(b) {
+      var err = $("waErr"), c = calc();
+      function mal(t, id) { err.textContent = t; err.classList.remove("hidden"); if (id) $(id).focus(); }
+      err.classList.add("hidden");
+      if (v("waNombre").length < 3) return mal("Escribe el nombre completo del cliente.", "waNombre");
+      if (!/^9\d{8}$/.test(v("waCel"))) return mal("Escribe un celular de 9 dígitos que empiece con 9.", "waCel");
+      if (!(c.monto >= min && c.monto <= max)) return mal("El monto debe ser de " + dinero(min) + " a " + dinero(max) + ".", "waMonto");
+      if (!(c.pct >= 0 && c.pct < 20)) return mal("Revisa el porcentaje de comisión.", "waPct");
+      if (!v("waBancoT")) return mal("Elige el banco de la tarjeta.", "waBancoT");
+      if (v("waUlt4") && !/^\d{4}$/.test(v("waUlt4"))) return mal("Los últimos dígitos de la tarjeta deben ser 4.", "waUlt4");
+      if (!v("waBancoC") || v("waCuenta").replace(/\D/g, "").length < 10) return mal("Elige el banco de destino y escribe la cuenta (10 dígitos o más).", "waCuenta");
+      var est = document.querySelector('input[name="waEstado"]:checked'), estado = est ? est.value : "pend_pago";
+      b.disabled = true; b.textContent = "Registrando...";
+      try {
+        var r = await api("/rest/v1/rpc/operacion_whatsapp_crear", { method: "POST", body: JSON.stringify({
+          p_nombre: v("waNombre"), p_documento: v("waDoc") || null, p_celular: v("waCel"), p_tipo: v("waTipo"),
+          p_monto: c.monto, p_comision: c.comision, p_banco_tarjeta: v("waBancoT"), p_ultimos4: v("waUlt4") || null,
+          p_banco_cuenta: v("waBancoC"), p_numero_cuenta: v("waCuenta"), p_nota: v("waNota") || null, p_estado: estado }) });
+        IC.closeModal();
+        IC.toast("Operación " + ((r && r.codigo) || "") + " registrada" + (estado === "completada" ? " como depositada." : ". Queda por pagar."), "ok");
+        await cargar(); vista = "ops"; ops.filtro = estado === "completada" ? "completada" : "pend_pago"; ops.pag = 1; render();
+      } catch (e) {
+        b.disabled = false; b.textContent = "Registrar operación";
+        mal(faltaFuncion(e) ? "Falta activar esta función en Supabase (supabase-cliente-beneficios.sql)." : (e.message || "No se pudo registrar. Revisa tu conexión."));
+      }
+    }
+  }
+
   /* ---------- Matriz de puestos y permisos (solo la ve el administrador) ---------- */
   var FILAS_PERMISOS = [
     ["Ver clientes, operaciones y reportes", null],
@@ -1785,6 +1899,7 @@
     ["Escribir notas internas", "notas"],
     ["Ver reclamos", "ver_reclamos"],
     ["Marcar reclamos como atendidos", "gestionar_reclamos"],
+    ["Registrar operaciones atendidas por WhatsApp", "registrar_ops"],
     ["Ver la auditoría", "auditoria"],
     ["Descargar a Excel", "exportar"],
     ["Manejar al equipo y eliminar clientes", "solo_admin"]
@@ -1810,6 +1925,7 @@
     if (h.accion === "equipo_alta") return "dio acceso de " + (NOMBRE_ROL[d.rol] || d.rol || "equipo") + " a " + (d.nombre || d.email || "una persona");
     if (h.accion === "equipo_baja") return "quitó el acceso a " + (d.nombre || "una persona");
     if (h.accion === "reclamo_atendido") return "marcó como atendido el reclamo " + (d.codigo || "");
+    if (h.accion === "operacion_whatsapp") return "registró por WhatsApp la operación " + (d.codigo || "") + (d.nombre ? " de " + d.nombre : "") + (d.monto ? " por " + dinero(d.monto) : "");
     if (h.accion === "reclamo_reabierto") return "reabrió el reclamo " + (d.codigo || "");
     if (h.accion === "cliente_eliminado") return "eliminó al cliente " + (d.nombre || "") + (d.dni_final ? " (DNI ···" + d.dni_final + ")" : "") + (d.operaciones ? " con " + plural(d.operaciones, "operación", "operaciones") : "");
     if (h.accion === "equipo_edicion") {

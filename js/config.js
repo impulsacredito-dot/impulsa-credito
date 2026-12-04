@@ -154,7 +154,7 @@ var SITE_CONFIG = {
     appHref: "/app",
     recoverHref: "recuperar",  // pagina donde el cliente pone su contraseña nueva
     commissionPercent: 1,          // comisión por operación (%)
-    minAmount: 100,                // monto mínimo por operación (S/)
+    minAmount: 1000,               // monto mínimo por operación (S/) · también en supabase-cliente-beneficios.sql
     maxAmount: 30000,              // monto máximo por operación (S/)
     // false = el cliente NO puede marcar su propia operación como pagada.
     // Solo tú puedes darla por completada desde el panel de administración.
@@ -417,7 +417,7 @@ var SITE_CONFIG = {
       { q: "¿Qué es Impulsa Crédito?", a: "Somos una empresa peruana de asesoría y gestión crediticia. Nuestro servicio principal es la efectivización de tarjetas de crédito: convertimos tu línea disponible en dinero en tu cuenta, el mismo día y 100% digital. Además te asesoramos gratis si buscas un préstamo personal, hipotecario, vehicular o para tu negocio." },
       { q: "¿Qué significa efectivizar mi tarjeta?", a: "Es convertir la línea disponible de tu tarjeta de crédito en dinero depositado en tu cuenta bancaria. Pagas una comisión mucho menor que la de una disposición de efectivo o un retiro en cajero." },
       { q: "¿Cuánto cobran de comisión?", a: "El 1% del monto. Si efectivizas S/ 1,000, la comisión es S/ 10 y recibes S/ 990 en tu cuenta. Te confirmamos el monto exacto antes de hacer la operación. Sin costos ocultos." },
-      { q: "¿Cuánto puedo efectivizar?", a: "Desde S/ 100 hasta S/ 30,000 por operación, siempre dentro de la línea disponible de tu tarjeta. Puedes hacer varias operaciones y usar más de una tarjeta si lo necesitas." },
+      { q: "¿Cuánto puedo efectivizar?", a: "Desde S/ 1,000 hasta S/ 30,000 por operación, siempre dentro de la línea disponible de tu tarjeta. Puedes hacer varias operaciones y usar más de una tarjeta si lo necesitas." },
       { q: "¿Cómo me cobran?", a: "Con TU PROPIA tarjeta, igual que cuando compras en una tienda. Te enviamos por WhatsApp un link de pago seguro y pagas desde tu celular sin moverte de casa, o coordinamos el cobro con un POS si lo prefieres. Recibes tu comprobante. Nunca te pedimos tu clave, tu CVV ni nos quedamos con tu tarjeta." },
       { q: "¿En qué momento recibo el dinero?", a: "Apenas se confirma el cobro, transferimos a tu cuenta y el dinero te llega el mismo día hábil. Depositamos al banco que prefieras, siempre que la cuenta esté a tu nombre. Puedes seguir el estado de tu operación desde tu cuenta." },
       { q: "¿Qué necesito para empezar?", a: "Tres cosas: tu DNI vigente, una tarjeta de crédito con línea disponible y una cuenta bancaria a tu nombre. Aceptamos Visa, Mastercard, American Express y Diners de cualquier banco, caja o financiera del Perú." },
@@ -433,6 +433,34 @@ var SITE_CONFIG = {
     title: "¿Necesitas más información?",
     subtitle: "Nuestro equipo te atiende de lunes a sábado, de 10:00 a.m. a 7:00 p.m., para resolver todas tus dudas sobre cómo efectivizar tu tarjeta.",
     ctaButtonLabel: "Contáctanos ahora"
+  },
+
+  /* ---------------------------------------------------------------
+     14b. PROGRAMA DE BENEFICIOS (clientes frecuentes y recomendados)
+     ⚙️ Estos números se muestran en la web. Los que se COBRAN están en
+        la función ic_beneficio de supabase-cliente-beneficios.sql:
+        si cambias uno, cambia el otro igual.
+  --------------------------------------------------------------- */
+  beneficios: {
+    frecuente: 0.9,     // comisión (%) del cliente Frecuente
+    vip: 0.8,           // comisión (%) del cliente VIP
+    bienvenida: 0.9,    // comisión (%) de la 1.ª operación de quien llega recomendado
+    frecOps: 3,         // operaciones completadas para ser Frecuente
+    vipOps: 10,         // operaciones completadas para ser VIP
+    frecRef: 1,         // o amigos recomendados que ya operaron, para ser Frecuente
+    vipRef: 3,          // ... y para ser VIP
+    extra: "Los clientes Frecuentes y VIP tienen atención prioritaria por WhatsApp."
+  },
+
+  /* ---------------------------------------------------------------
+     14c. REDES SOCIALES (iconos del pie de página)
+     Pega el enlace completo de cada perfil. Vacío = no se muestra.
+  --------------------------------------------------------------- */
+  social: {
+    tiktok: "",
+    youtube: "",
+    instagram: "",
+    facebook: ""
   },
 
   /* ---------------------------------------------------------------

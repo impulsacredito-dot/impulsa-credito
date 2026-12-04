@@ -12,10 +12,12 @@ Web de Impulsa Crédito (impulsacredito.com), operada por PRIMEVISION CONSULTANC
 
 ## Mapa del proyecto
 - Sitio estático (HTML + CSS + JS sin compilar) en Vercel con `cleanUrls` (`/asesoria` sirve `asesoria.html`).
-- `js/config.js`: textos, comisión, montos, horario, WhatsApp, analítica. La conexión con Supabase está en `backend`.
+- `js/config.js`: textos, comisión, montos (mínimo S/ 1,000), horario, WhatsApp, analítica, `beneficios` (programa de niveles y recomendados) y `social` (iconos de redes del pie). La conexión con Supabase está en `backend`.
+- Lo que se COBRA (monto mínimo/máximo, comisión con beneficios) lo calcula Supabase en `supabase-cliente-beneficios.sql` (funciones `ic_operacion_cliente` e `ic_beneficio`): si cambias un número en `config.js`, cámbialo también ahí.
 - `js/app.js` + `app.html`: panel del cliente (`/app`). `js/cloud.js`: conexión del cliente con Supabase.
-- `js/admin.js` + `admin.html`: panel del equipo (`/admin`). Roles: administrador, Soporte, Consulta; la seguridad real está en las políticas de Supabase.
+- `js/admin.js` + `admin.html`: panel del equipo (`/admin`). Puestos: Administrador, Supervisor, Verificación, Tesorería, Atención al cliente (`soporte`), Cumplimiento y Consulta (`supabase-equipo-roles.sql`); la seguridad real está en Supabase. Las operaciones atendidas solo por WhatsApp se registran con `operacion_whatsapp_crear` (canal `whatsapp`).
 - `js/cookies.js`: aviso de cookies; Google Analytics y Clarity cargan solo con consentimiento.
+- `js/chatbot.js`: asistente de preguntas arriba del botón de WhatsApp (lo carga `script.js`). Responde solo con datos de `config.js`; no usa IA ni guarda conversaciones.
 - `guias/` y `asesoria.html`: contenido de asesoría. `assets/ilustraciones/`: stickers SVG (se revisan en cada visita).
 - `supabase-*.sql`: tablas, permisos y funciones. `supabase/functions/`: funciones de servidor (`enviar-reclamo`, `whatsapp-bot`).
 - `vercel.json`: redirecciones y caché. Las imágenes de `/assets` se guardan 1 día en el navegador: para cambiar una, usa un nombre nuevo.

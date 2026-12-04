@@ -543,6 +543,38 @@
     /* razón social, RUC y domicilio fiscal (sección "claims" de config.js) */
     var cl = CFG.claims || {};
     setText("footerCompany", [cl.company, cl.ruc ? "RUC " + cl.ruc : "", cl.address].filter(Boolean).join(" · "));
+    renderRedes();
+  }
+
+  /* iconos de redes sociales debajo del lema del pie (solo las que tienen enlace) */
+  var REDES = [
+    ["tiktok", "TikTok", '<path fill="currentColor" d="M16.6 3c.33 2.32 1.64 3.84 3.9 4v3.12c-1.36.13-2.72-.24-4-.98v5.62c0 3.85-3.52 6.26-7 5.18-3.36-1.04-4.6-5.2-2.3-7.94 1.27-1.53 3.27-2.2 5.2-1.8v3.24c-.95-.33-2.08-.13-2.78.62-1.05 1.13-.62 3.06.84 3.5 1.3.4 2.86-.5 2.86-2.2V3z"/>'],
+    ["youtube", "YouTube", '<path fill="currentColor" fill-rule="evenodd" d="M21.6 7.2a2.6 2.6 0 0 0-1.8-1.8C18.2 5 12 5 12 5s-6.2 0-7.8.4a2.6 2.6 0 0 0-1.8 1.8A27 27 0 0 0 2 12a27 27 0 0 0 .4 4.8 2.6 2.6 0 0 0 1.8 1.8c1.6.4 7.8.4 7.8.4s6.2 0 7.8-.4a2.6 2.6 0 0 0 1.8-1.8A27 27 0 0 0 22 12a27 27 0 0 0-.4-4.8zM10 15.1V8.9l5.2 3.1z"/>'],
+    ["instagram", "Instagram", '<g fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3.2" y="3.2" width="17.6" height="17.6" rx="5"/><circle cx="12" cy="12" r="4"/></g><circle cx="17.4" cy="6.6" r="1.2" fill="currentColor"/>'],
+    ["facebook", "Facebook", '<path fill="currentColor" d="M13.6 21.5v-8h2.7l.4-3.2h-3.1V8.3c0-.9.3-1.6 1.6-1.6h1.7V3.9c-.3 0-1.3-.1-2.5-.1-2.4 0-4.1 1.5-4.1 4.2v2.3H7.6v3.2h2.7v8z"/>']
+  ];
+  function renderRedes() {
+    var s = CFG.social || {}, tag = document.getElementById("footerTagline");
+    var activas = REDES.filter(function (r) { return /^https:\/\//.test(s[r[0]] || ""); });
+    if (!tag || !activas.length || document.getElementById("footerRedes")) return;
+    var wrap = el("div", "footer-redes"); wrap.id = "footerRedes";
+    wrap.setAttribute("aria-label", "Síguenos en redes sociales");
+    activas.forEach(function (r) {
+      var a = el("a", "red-" + r[0]); a.href = s[r[0]]; a.target = "_blank"; a.rel = "noopener";
+      a.setAttribute("aria-label", r[1] + " de " + ((CFG.brand && CFG.brand.name) || "Impulsa Crédito"));
+      a.title = r[1];
+      a.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">' + r[2] + "</svg>";
+      wrap.appendChild(a);
+    });
+    tag.insertAdjacentElement("afterend", wrap);
+  }
+
+  /* asistente de preguntas: solo en las páginas con el botón flotante de WhatsApp */
+  function cargarAsistente() {
+    if (!document.querySelector(".whatsapp-float") || document.getElementById("icChatbotJs")) return;
+    var s = document.createElement("script");
+    s.id = "icChatbotJs"; s.src = "/js/chatbot.js"; s.defer = true;
+    document.body.appendChild(s);
   }
 
   /* ---------------------------------------------------------------
@@ -580,6 +612,9 @@
         availableLanguage: "es"
       } : undefined
     };
+    // perfiles en redes (ayuda a Google a unir la marca con sus cuentas)
+    var redes = Object.keys(CFG.social || {}).map(function (k) { return CFG.social[k]; }).filter(function (u) { return /^https:\/\//.test(u || ""); });
+    if (redes.length) data.sameAs = redes;
     var s = document.createElement("script");
     s.type = "application/ld+json";
     s.textContent = JSON.stringify(data);
@@ -604,6 +639,7 @@
     renderContactSection();
     renderFooter();
     applyWhatsappLinks();
+    cargarAsistente();
   }
 
   renderAll();
