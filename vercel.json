@@ -8,7 +8,9 @@
       "permanent": true
     },
     { "source": "/ig", "destination": "/enlaces?src=ig&utm_source=instagram&utm_medium=social&utm_campaign=bio", "permanent": false },
-    { "source": "/tt", "destination": "/enlaces?src=tt&utm_source=tiktok&utm_medium=social&utm_campaign=bio", "permanent": false }
+    { "source": "/tt", "destination": "/enlaces?src=tt&utm_source=tiktok&utm_medium=social&utm_campaign=bio", "permanent": false },
+    { "source": "/fb", "destination": "/enlaces?src=fb&utm_source=facebook&utm_medium=social&utm_campaign=bio", "permanent": false },
+    { "source": "/yt", "destination": "/enlaces?src=yt&utm_source=youtube&utm_medium=social&utm_campaign=bio", "permanent": false }
   ],
   "headers": [
     {

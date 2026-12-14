@@ -459,8 +459,8 @@ var SITE_CONFIG = {
   social: {
     tiktok: "https://www.tiktok.com/@impulsacredito",
     youtube: "https://www.youtube.com/@ImpulsaCredito",
-    instagram: "",
-    facebook: ""
+    instagram: "https://www.instagram.com/impulsacredito.pe/",
+    facebook: "https://www.facebook.com/profile.php?id=61596941657118"
   },
 
   /* ---------------------------------------------------------------
