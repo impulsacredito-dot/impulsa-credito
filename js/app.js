@@ -276,7 +276,7 @@
   window.addEventListener("hashchange", navigate);
 
   /* ---------- helpers UI ---------- */
-  function statusLabel(s) { return { activa: "ACTIVA", pend_pago: "PEND. PAGO", completada: "COMPLETADA", cancelada: "CANCELADA", review: "EN REVISIÓN", verified: "VERIFICADA", pending: "PENDIENTE", rejected: "RECHAZADA" }[s] || s; }
+  function statusLabel(s) { return { activa: "PAGO RECIBIDO", pend_pago: "PEND. PAGO", completada: "COMPLETADA", cancelada: "CANCELADA", review: "EN REVISIÓN", verified: "VERIFICADA", pending: "PENDIENTE", rejected: "RECHAZADA" }[s] || s; }
   /* mensaje claro: si el servidor explicó el motivo se muestra; si no, se culpa a la conexión */
   function mensajeError(e, base) { return e && e.status && e.status < 500 && e.message && !/^Error \d+/.test(e.message) ? e.message : base + " Revisa tu conexión."; }
   function statusBadge(s) { return '<span class="status ' + s + '">' + statusLabel(s) + "</span>"; }
@@ -1035,12 +1035,12 @@
     var op = user.ops.find(function (o) { return o.id === params.id; });
     if (!op) { location.hash = "#/historial"; return viewHistory(); }
     var card = cardById(op.cardId) || {}, acc = accountById(op.accountId) || {};
-    var timeline = [["Creada", true], ["Pago pendiente", op.status !== "cancelada"], ["Pago confirmado", op.status === "completada"], ["Depósito realizado", op.status === "completada"]];
+    var timeline = [["Creada", true], ["Pago pendiente", op.status !== "cancelada"], ["Pago confirmado", op.status === "activa" || op.status === "completada"], ["Depósito realizado", op.status === "completada"]];
     var msg = "Hola, consulto por mi operación " + op.code + " (" + IC.money(op.amount) + ").";
     var html = '<div class="wizard"><div class="page-h"><div class="left"><a href="#/historial" class="icon-btn">' + ic("left", 16) + '</a><div><h2>Operación ' + esc(op.code) + '</h2><p>' + IC.fmtDateTime(op.createdAt) + "</p></div></div>" + statusBadge(op.status) + "</div>" +
       '<div class="card"><div class="grid-2"><div class="calc"><div class="r"><span>Tipo</span><b>' + opTypeLabel(op.type) + '</b></div><div class="r"><span>Tarjeta</span><b>' + esc(card.bank || "-") + " •••• " + esc(card.last4 || "") + '</b></div><div class="r"><span>Cuenta</span><b>' + esc(acc.bank || "-") + " · " + esc(acc.number || "") + '</b></div><div class="r"><span>Monto</span><b>' + IC.money(op.amount) + '</b></div><div class="r"><span>Comisión (' + op.commissionPct + '%)</span><b>- ' + IC.money(op.commission) + '</b></div><div class="r total"><span>Recibes</span><span class="v">' + IC.money(op.net) + "</span></div></div>" +
       '<div><b class="small" style="letter-spacing:.08em">SEGUIMIENTO</b><div class="todo mt-8">' + timeline.map(function (t, i) { return '<div class="todo-item ' + (op.status === "cancelada" && i > 0 ? "" : (t[1] ? "done" : "")) + '"><div class="num">' + (t[1] && !(op.status === "cancelada" && i > 0) ? "✓" : i + 1) + "</div><div><b>" + t[0] + "</b></div></div>"; }).join("") + (op.status === "cancelada" ? '<div class="note red mt-8">Operación cancelada.</div>' : "") + "</div></div></div>" +
-      '<div class="wz-actions"><div class="row">' + (op.status === "pend_pago" || op.status === "activa" ? '<button class="btn btn-danger btn-sm" id="cancel">Cancelar operación</button>' : "") + (op.status === "completada" ? '<a href="#/comprobantes/' + op.id + '" class="btn btn-soft btn-sm">' + ic("receipt", 14) + " Ver comprobante</a>" : "") + (P.demoTools !== false && op.status === "pend_pago" ? '<button class="btn btn-outline-dark btn-sm" id="simulate" title="Solo para pruebas">Simular pago confirmado (demo)</button>' : "") + '</div><a href="' + IC.waLink(msg) + '" target="_blank" rel="noopener" class="btn btn-primary">' + WA_SVG + " Consultar por WhatsApp</a></div></div></div>";
+      '<div class="wz-actions"><div class="row">' + (op.status === "pend_pago" ? '<button class="btn btn-danger btn-sm" id="cancel">Cancelar operación</button>' : "") + (op.status === "completada" ? '<a href="#/comprobantes/' + op.id + '" class="btn btn-soft btn-sm">' + ic("receipt", 14) + " Ver comprobante</a>" : "") + (P.demoTools !== false && op.status === "pend_pago" ? '<button class="btn btn-outline-dark btn-sm" id="simulate" title="Solo para pruebas">Simular pago confirmado (demo)</button>' : "") + '</div><a href="' + IC.waLink(msg) + '" target="_blank" rel="noopener" class="btn btn-primary">' + WA_SVG + " Consultar por WhatsApp</a></div></div></div>";
     return { title: "Operación", html: html, mount: function (el) {
       var c = el.querySelector("#cancel");
       if (c) c.addEventListener("click", function () { IC.modal({ title: "Cancelar operación", text: "¿Deseas cancelar la operación " + op.code + "?", actions: [{ label: "No", cls: "btn-outline-dark" }, { label: "Sí, cancelar", cls: "btn-danger", onClick: async function () {
@@ -1063,7 +1063,7 @@
   function viewHistory() {
     var filter = "todas";
     var html = '<div class="page-h"><div><h2>Mis Operaciones</h2><p>' + user.ops.length + ' operaciones</p></div><a href="#/operacion" class="btn btn-primary">' + ic("plus", 16) + ' Nueva Operación</a></div>' +
-      '<div class="chips" id="chips">' + [["todas", "Todas"], ["activa", "Activas"], ["pend_pago", "Pend. Pago"], ["completada", "Completadas"], ["cancelada", "Canceladas"]].map(function (f) { return '<button class="chip-f' + (f[0] === "todas" ? " active" : "") + '" data-f="' + f[0] + '">' + f[1] + "</button>"; }).join("") + "</div>" +
+      '<div class="chips" id="chips">' + [["todas", "Todas"], ["pend_pago", "Pend. Pago"], ["activa", "Pago recibido"], ["completada", "Completadas"], ["cancelada", "Canceladas"]].map(function (f) { return '<button class="chip-f' + (f[0] === "todas" ? " active" : "") + '" data-f="' + f[0] + '">' + f[1] + "</button>"; }).join("") + "</div>" +
       '<div class="card" id="listWrap"></div>';
     return { title: "Historial", html: html, mount: function (el) {
       function render() {

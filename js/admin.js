@@ -40,7 +40,7 @@
   /* estado de cada pantalla */
   var vista = "inicio";
   var dash = { rango: { clave: "mes" }, gran: "auto", metrica: "monto" };
-  var pend = { tipo: "todo" };
+  var pend = { tipo: "todo", paso: null, proc: null, pag: 1 };
   var cli = { q: "", filtro: "todos", orden: "registro", dir: -1, pag: 1 };
   var ops = { q: "", filtro: "todas", orden: "fecha", dir: -1, pag: 1, rango: { clave: "todo" } };
   var rep = { rango: { clave: "mes" }, agrupar: "auto", metrica: "monto" };
@@ -61,9 +61,9 @@
   /* Puestos y permisos. La protección real está en Supabase (supabase-equipo-roles.sql):
      aquí solo se muestran los botones que cada puesto puede usar. */
   var PERMISOS = {
-    supervisor:   ["ver_fotos", "ver_contacto", "ver_cuentas", "revisar", "pagar", "notas", "ver_reclamos", "gestionar_reclamos", "auditoria", "exportar", "registrar_ops"],
-    verificador:  ["ver_fotos", "ver_contacto", "revisar", "notas", "ver_reclamos", "gestionar_reclamos", "registrar_ops"],
-    tesoreria:    ["ver_contacto", "ver_cuentas", "pagar", "notas", "exportar", "registrar_ops"],
+    supervisor:   ["ver_fotos", "ver_contacto", "ver_cuentas", "revisar", "cobrar", "pagar", "notas", "ver_reclamos", "gestionar_reclamos", "auditoria", "exportar", "registrar_ops"],
+    verificador:  ["ver_fotos", "ver_contacto", "revisar", "cobrar", "notas", "ver_reclamos", "gestionar_reclamos", "registrar_ops"],
+    tesoreria:    ["ver_contacto", "ver_cuentas", "cobrar", "pagar", "notas", "exportar", "registrar_ops"],
     soporte:      ["ver_contacto", "notas", "ver_reclamos", "gestionar_reclamos", "registrar_ops"],
     cumplimiento: ["ver_fotos", "ver_contacto", "ver_cuentas", "ver_reclamos", "auditoria", "exportar"],
     consulta:     []
@@ -78,8 +78,8 @@
   var NOMBRE_ROL = { admin: "Administrador", supervisor: "Supervisor", verificador: "Verificación", tesoreria: "Tesorería", soporte: "Atención al cliente", cumplimiento: "Cumplimiento", consulta: "Consulta", cliente: "Cliente", sistema: "Sistema" };
   var DESC_ROL = {
     supervisor: "Segundo al mando: todo, menos manejar al equipo y eliminar clientes.",
-    verificador: "Revisa identidades y tarjetas y atiende a los clientes.",
-    tesoreria: "Hace y registra los depósitos y concilia los pagos.",
+    verificador: "Revisa identidades y tarjetas, confirma pagos y atiende a los clientes.",
+    tesoreria: "Confirma los pagos, hace los depósitos y los registra con su N° de operación.",
     soporte: "Responde a los clientes y atiende reclamos.",
     cumplimiento: "Revisa todo y la auditoría, sin cambiar nada.",
     consulta: "Solo mira, con los datos sensibles ocultos."
@@ -476,38 +476,96 @@
       b.addEventListener("click", function () { $("adMotivo").value = lista[+b.dataset.m]; $("adMotivoErr").classList.add("hidden"); });
     });
   }
-  async function cambiarOperacion(op, estado) {
-    if (!esAdmin()) {
-      await api("/rest/v1/rpc/operacion_cambiar", { method: "POST", body: JSON.stringify({ p_id: op.id, p_estado: estado }) })
-        .catch(function (e) { if (faltaFuncion(e)) throw new Error("Falta activar los puestos en Supabase (supabase-equipo-roles.sql)."); throw e; });
-      IC.toast(estado === "completada" ? "Marcada como pagada. El cliente ya fue avisado." : "Operación cancelada.", estado === "completada" ? "ok" : "err");
-      cerrarDrawer(); await cargar(); render();
-      return;
+  var MSJ_PASO = {
+    pago_recibido: ["Pago confirmado. El cliente ya fue avisado y la operación pasó a «Depositar».", "ok"],
+    depositado: ["Depósito registrado. El cliente ya fue avisado y tiene su comprobante.", "ok"],
+    cancelar: ["Operación cancelada. El cliente ya fue avisado.", "err"]
+  };
+  async function avanzarOperacion(op, paso, dato) {
+    try {
+      await api("/rest/v1/rpc/operacion_avanzar", { method: "POST", body: JSON.stringify({ p_id: op.id, p_paso: paso, p_dato: dato || null }) });
+    } catch (e) {
+      if (!faltaFuncion(e)) throw e;
+      await avanzarSinSQL(op, paso, dato);   // el servidor todavía no tiene supabase-flujo-operaciones.sql
     }
-    await escribir("/rest/v1/operaciones?id=eq." + op.id, "PATCH", { estado: estado });
-    var completa = estado === "completada";
-    await avisar(op.user_id, completa ? "¡Depósito realizado!" : "Operación cancelada",
-      completa ? ("Ya depositamos " + dinero(op.neto) + " en tu cuenta " + (op.banco_cuenta || "") + ". Tu comprobante de la operación " + (op.codigo || "") + " ya está disponible.")
-               : ("La operación " + (op.codigo || "") + " fue cancelada. Si crees que es un error, escríbenos por WhatsApp."), completa ? "ok" : "alerta");
-    IC.toast(completa ? "Marcada como pagada. El cliente ya fue avisado." : "Operación cancelada.", completa ? "ok" : "err");
+    IC.toast(MSJ_PASO[paso][0], MSJ_PASO[paso][1]);
     cerrarDrawer();
     await cargar(); render();
   }
-  function confirmarCompletada(op) {
-    IC.modal({
-      title: "¿Ya depositaste el dinero?",
-      html: "<p>Vas a marcar como <b>pagada</b> la operación <b>" + esc(op.codigo || "") + "</b> de " + esc(op.nombre || "") + ".</p>" +
-            '<p class="muted mt-8">Confirma solo si ya transferiste <b>' + dinero(op.neto) + "</b> a la cuenta " + esc(op.banco_cuenta || "") + " " + esc(op.numero_cuenta || "") + ". El cliente recibirá el aviso y su comprobante.</p>",
-      actions: [{ label: "Todavía no", cls: "btn-outline-dark" },
-        { label: "Sí, ya deposité", cls: "btn-primary", onClick: function () { accion(function () { return cambiarOperacion(op, "completada"); }, null, "pagar"); } }]
+  async function avanzarSinSQL(op, paso, dato) {
+    if (!esAdmin()) {
+      if (paso === "pago_recibido") throw new Error("Falta activar el flujo nuevo en Supabase (supabase-flujo-operaciones.sql). Avisa al administrador.");
+      await api("/rest/v1/rpc/operacion_cambiar", { method: "POST", body: JSON.stringify({ p_id: op.id, p_estado: paso === "depositado" ? "completada" : "cancelada" }) })
+        .catch(function (e) { if (faltaFuncion(e)) throw new Error("Falta activar los puestos en Supabase (supabase-equipo-roles.sql)."); throw e; });
+      return;
+    }
+    await escribir("/rest/v1/operaciones?id=eq." + op.id, "PATCH", { estado: { pago_recibido: "activa", depositado: "completada", cancelar: "cancelada" }[paso] });
+    if (!op.user_id) return;
+    if (paso === "pago_recibido") await avisar(op.user_id, "Recibimos tu pago", "Confirmamos el pago de " + dinero(op.monto) + " de tu operación " + (op.codigo || "") + ". Ahora depositamos " + dinero(op.neto) + " en tu cuenta " + (op.banco_cuenta || "") + ".", "info");
+    else if (paso === "depositado") await avisar(op.user_id, "¡Depósito realizado!", "Ya depositamos " + dinero(op.neto) + " en tu cuenta " + (op.banco_cuenta || "") + (dato ? " (N° de operación " + dato + ")" : "") + ". Tu comprobante de la operación " + (op.codigo || "") + " ya está disponible.", "ok");
+    else await avisar(op.user_id, "Operación cancelada", "La operación " + (op.codigo || "") + " fue cancelada" + (dato ? ": " + dato : "") + ". Si tienes dudas, escríbenos por WhatsApp.", "alerta");
+  }
+  /* ventana de confirmación con lista de control (y un campo opcional) */
+  function confirmarConLista(o) {
+    var bg = IC.modal({
+      title: o.titulo,
+      html: '<div class="ad-confirma">' + o.intro + "</div>" +
+        (o.lista && o.lista.length ? '<fieldset class="ad-control"><legend>Confirma antes de seguir</legend>' + o.lista.map(function (t, k) { return '<label><input type="checkbox" data-c="' + k + '"><span>' + t + "</span></label>"; }).join("") + "</fieldset>" : "") +
+        (o.campo ? (o.campo.opciones ? '<div class="ad-motivos mt-8">' + o.campo.opciones.map(function (m, i) { return '<button type="button" class="ad-motivo" data-m="' + i + '">' + esc(m) + "</button>"; }).join("") + "</div>" : "") +
+          '<div class="field mt-8"><label for="adCampo">' + esc(o.campo.label) + '</label><input id="adCampo" type="text" maxlength="' + (o.campo.max || 120) + '" placeholder="' + esc(o.campo.ejemplo || "") + '" autocomplete="off"></div>' +
+          '<p class="form-error hidden" id="adCampoErr">' + esc(o.campo.error) + "</p>" : "") +
+        (o.nota ? '<p class="small text-muted mt-8">' + o.nota + "</p>" : ""),
+      actions: [{ label: o.volver || "Volver", cls: "btn-outline-dark" },
+        { label: o.boton, cls: o.cls || "btn-primary", keepOpen: true, onClick: function () {
+            var v = o.campo ? ((($("adCampo") || {}).value) || "").trim() : "";
+            if (o.campo && v.length < (o.campo.min || 1)) { $("adCampoErr").classList.remove("hidden"); $("adCampo").focus(); return; }
+            IC.closeModal(); o.alConfirmar(v);
+          } }]
+    });
+    var btn = bg.querySelector("#modalActions .btn:last-child"), checks = bg.querySelectorAll(".ad-control input");
+    function revisar() { var listo = Array.prototype.every.call(checks, function (x) { return x.checked; }); btn.disabled = !listo; btn.title = listo ? "" : "Marca primero cada punto"; }
+    if (checks.length) { revisar(); checks.forEach(function (x) { x.addEventListener("change", revisar); }); }
+    bg.querySelectorAll(".ad-motivo").forEach(function (b) { b.addEventListener("click", function () { $("adCampo").value = o.campo.opciones[+b.dataset.m]; $("adCampoErr").classList.add("hidden"); }); });
+    return bg;
+  }
+  function confirmarPagoRecibido(op) {
+    confirmarConLista({
+      titulo: "¿Llegó el pago?",
+      intro: "<p>Operación <b>" + esc(op.codigo || "") + "</b> de " + esc(op.nombre || "") + ".</p>",
+      lista: ["Revisé en la cuenta de recaudo o en la pasarela que llegaron <b>" + dinero(op.monto) + "</b>.",
+              "Se pagó con su tarjeta registrada: <b>" + esc((op.banco_tarjeta || "—") + " ···· " + (op.ultimos4 || "")) + "</b>."],
+      nota: "El cliente recibe el aviso «Recibimos tu pago» y la operación pasa a <b>Depositar</b>.",
+      boton: "Sí, llegó el pago", volver: "Todavía no",
+      alConfirmar: function () { accion(function () { return avanzarOperacion(op, "pago_recibido"); }, null, "cobrar"); }
+    });
+  }
+  function confirmarDeposito(op) {
+    var cta = cuentaDe(op), coincide = mismoTitular(cta.titular, op.nombre);
+    confirmarConLista({
+      titulo: "Registrar el depósito",
+      intro: '<div class="ad-dep-res"><span>Depositar</span><b>' + dinero(op.neto) + "</b><small>" + esc([cta.banco, cta.tipo, cta.numero].filter(Boolean).join(" · ") || "Cuenta no registrada") +
+        (cta.titular ? "<br>Titular: " + esc(cta.titular) : "") + "</small></div>" +
+        (coincide === false ? '<p class="ad-alerta-txt">El titular de la cuenta no coincide con el nombre del cliente. Confírmalo antes de depositar.</p>' : ""),
+      lista: ["Transferí <b>" + dinero(op.neto) + "</b> (lo que recibe el cliente, no los " + dinero(op.monto) + " cobrados).",
+              "La cuenta de destino es del propio cliente: <b>" + esc(op.nombre || "") + "</b>."],
+      campo: { label: "N° de operación del depósito", ejemplo: "Ej. 00123456", min: 4, max: 60, error: "Escribe el número de operación que te dio el banco (mínimo 4 caracteres)." },
+      nota: "El cliente recibe el aviso con este número y su comprobante queda disponible.",
+      boton: "Marcar depositado",
+      alConfirmar: function (ref) { accion(function () { return avanzarOperacion(op, "depositado", ref); }, null, "pagar"); }
     });
   }
   function confirmarCancelar(op) {
-    IC.modal({
-      title: "Cancelar operación",
-      html: "<p>Vas a cancelar la operación <b>" + esc(op.codigo || "") + "</b> de " + esc(op.nombre || "") + ".</p><p class=\"muted mt-8\">El cliente recibirá un aviso. Una operación cancelada no suma comisión.</p>",
-      actions: [{ label: "Volver", cls: "btn-outline-dark" },
-        { label: "Sí, cancelar", cls: "btn-danger", onClick: function () { accion(function () { return cambiarOperacion(op, "cancelada"); }, null, "pagar"); } }]
+    var cobrado = porDepositar(op);
+    confirmarConLista({
+      titulo: "Cancelar operación",
+      intro: "<p>Vas a cancelar la operación <b>" + esc(op.codigo || "") + "</b> de " + esc(op.nombre || "") + ".</p>" +
+        (cobrado ? '<p class="ad-alerta-txt">El pago ya llegó: antes de cancelar, devuélvele al cliente ' + dinero(op.monto) + ".</p>" : ""),
+      lista: cobrado ? ["Ya coordiné con el cliente la devolución de su dinero."] : [],
+      campo: { label: "Motivo (lo verá el cliente)", min: 5, max: 300, error: "Escribe el motivo: queda registrado y el cliente lo verá.",
+               opciones: cobrado ? ["El cliente pidió anularla y se le devolvió el pago.", "La cuenta de destino no está a nombre del cliente."]
+                                 : ["El cliente no realizó el pago.", "El cliente desistió de la operación.", "El pago no se hizo con la tarjeta registrada.", "La cuenta de destino no está a nombre del cliente."] },
+      boton: "Cancelar operación", cls: "btn-danger",
+      alConfirmar: function (m) { accion(function () { return avanzarOperacion(op, "cancelar", m); }, null, cobrado || !puede("cobrar") ? "pagar" : "cobrar"); }
     });
   }
   async function guardarNota(c, texto, btn) {
@@ -520,30 +578,39 @@
     }, btn, "notas");
   }
   /* ---------- WhatsApp con respuestas rápidas ---------- */
-  function plantillasWA(p) {
+  function plantillasWA(p, op) {
     var n = String((p && p.nombres) || "").split(" ")[0], yo = String(perfil.nombre || "").split(" ")[0];
     var l = [
       ["Saludo", "Hola " + n + ", te escribe " + yo + " de Impulsa Crédito. ¿En qué te puedo ayudar?"],
       ["Falta su DNI", "Hola " + n + ", para continuar necesitamos tu DNI (frente y reverso) y una selfie sosteniendo tu DNI. Súbelos en impulsacredito.com/app → Identificación."],
       ["Foto no se lee", "Hola " + n + ", revisamos tus fotos pero no se leen bien. ¿Puedes volver a subirlas con buena luz y sin reflejos en impulsacredito.com/app?"],
-      ["Identidad aprobada", "Hola " + n + ", ya verificamos tu identidad. El siguiente paso es registrar tu tarjeta y tu cuenta en impulsacredito.com/app."],
-      ["Tarjeta aprobada", "Hola " + n + ", tu tarjeta quedó verificada. Ya puedes crear tu operación en impulsacredito.com/app → Nueva operación."],
-      ["Operación recibida", "Hola " + n + ", recibimos tu solicitud de operación. En breve te enviamos por aquí los datos para realizar el pago."]
+      ["Identidad aprobada", "Hola " + n + ", ya verificamos tu identidad ✅. El siguiente paso es registrar tu tarjeta y tu cuenta en impulsacredito.com/app."],
+      ["Falta su tarjeta", "Hola " + n + ", tu identidad ya está verificada ✅. Ahora registra la tarjeta de crédito que quieres efectivizar en impulsacredito.com/app → Mis tarjetas."],
+      ["Tarjeta aprobada", "Hola " + n + ", tu tarjeta quedó verificada ✅. Ya puedes crear tu operación en impulsacredito.com/app → Nueva operación."],
+      ["Falta su cuenta", "Hola " + n + ", solo falta agregar la cuenta bancaria a tu nombre donde recibirás el dinero: impulsacredito.com/app → Mis cuentas."],
+      ["Crea tu operación", "Hola " + n + ", ya tienes todo listo ✅. Crea tu operación en impulsacredito.com/app → Nueva operación y te depositamos el mismo día hábil."]
     ];
-    if (puede("pagar")) l.push(["Depósito realizado", "Hola " + n + ", ya realizamos el depósito en tu cuenta. Puedes ver tu comprobante en impulsacredito.com/app → Comprobantes."]);
+    if (op) {
+      l.push(["Datos de pago", "Hola " + n + ", recibimos tu operación " + (op.codigo || "") + " por " + dinero(op.monto) + ". Para el cobro con tu tarjeta " + (op.banco_tarjeta || "") + " ····" + (op.ultimos4 || "") + " usa este link o estos datos: [pega aquí el link o los datos de pago]. Apenas se confirme, te depositamos " + dinero(op.neto) + " el mismo día hábil."]);
+      l.push(["Pago recibido", "Hola " + n + ", confirmamos tu pago de " + dinero(op.monto) + " ✅. Ya estamos depositando " + dinero(op.neto) + " en tu cuenta " + (op.banco_cuenta || "") + "."]);
+    } else {
+      l.push(["Operación recibida", "Hola " + n + ", recibimos tu solicitud de operación. En breve te enviamos por aquí los datos para realizar el pago."]);
+    }
+    if (puede("pagar")) l.push(["Depósito realizado", "Hola " + n + ", ya realizamos el depósito" + (op ? " de " + dinero(op.neto) + (op.deposito_ref ? " (N° de operación " + op.deposito_ref + ")" : "") : "") + " en tu cuenta. Puedes ver tu comprobante en impulsacredito.com/app → Comprobantes."]);
     return l;
   }
-  function waCliente(p, c) {
+  function waCliente(p, c, plantilla, op) {
     if (!verContacto()) return;
     var tel = String((p && p.celular) || "").replace(/\D/g, "");
     if (!tel) { IC.toast("Este cliente no dejó su celular.", "err"); return; }
     if (tel.length === 9) tel = "51" + tel;
-    var l = plantillasWA(p);
+    var l = plantillasWA(p, op), ini = 0;
+    l.forEach(function (x, i) { if (x[0] === plantilla) ini = i; });
     IC.modal({
       title: "Escribir a " + (((p && p.nombres) || "") + " " + ((p && p.apellidos) || "")).trim(),
       html: '<p class="muted">Elige un mensaje, ajústalo si quieres y ábrelo en WhatsApp.</p>' +
-        '<div class="ad-plantillas">' + l.map(function (x, i) { return '<button type="button" class="ad-motivo' + (i === 0 ? " on" : "") + '" data-p="' + i + '">' + esc(x[0]) + "</button>"; }).join("") + "</div>" +
-        '<div class="field mt-8"><label for="adWaTexto">Mensaje</label><textarea id="adWaTexto" rows="4" maxlength="1000">' + esc(l[0][1]) + "</textarea></div>" +
+        '<div class="ad-plantillas">' + l.map(function (x, i) { return '<button type="button" class="ad-motivo' + (i === ini ? " on" : "") + '" data-p="' + i + '">' + esc(x[0]) + "</button>"; }).join("") + "</div>" +
+        '<div class="field mt-8"><label for="adWaTexto">Mensaje</label><textarea id="adWaTexto" rows="5" maxlength="1000">' + esc(l[ini][1]) + "</textarea></div>" +
         '<p class="small text-muted">Se abre WhatsApp con el número ' + esc(tel.replace(/^51/, "")) + ".</p>",
       actions: [{ label: "Cancelar", cls: "btn-outline-dark" },
         { label: "Abrir WhatsApp", cls: "btn-primary", onClick: function () {
@@ -728,7 +795,8 @@
       return { "Codigo": o.codigo || "", "Fecha": fechaHora(o.creado_en), "Cliente": o.nombre || "", "DNI": o.documento || "", "Celular": o.celular || "",
         "Tarjeta": (o.banco_tarjeta || "") + " ****" + (o.ultimos4 || ""), "Banco destino": o.banco_cuenta || "", "Cuenta destino": o.numero_cuenta || "",
         "Monto": Number(o.monto || 0), "Comision": Number(o.comision || 0), "Recibe": Number(o.neto || 0), "Estado": o.estado || "",
-        "Depositada": o.completada_en ? fechaHora(o.completada_en) : "" };
+        "Pago recibido": o.pago_recibido_en ? fechaHora(o.pago_recibido_en) : "", "Depositada": o.completada_en ? fechaHora(o.completada_en) : "",
+        "N operacion deposito": o.deposito_ref || "", "Motivo de cancelacion": o.cancelada_motivo || "" };
     });
   }
 
@@ -751,13 +819,70 @@
   };
   function chip(estado) {
     var m = { en_revision: ["En revisión", "warn"], verificado: ["Verificado", "ok"], verificada: ["Verificada", "ok"], rechazado: ["Rechazado", "err"],
-      completada: ["Completada", "ok"], cancelada: ["Cancelada", "err"], pend_pago: ["Pendiente de pago", "warn"], activa: ["Activa", "warn"], sin_subir: ["Sin DNI", ""] };
+      completada: ["Depositada", "ok"], cancelada: ["Cancelada", "err"], pend_pago: ["Esperando pago", "warn"], activa: ["Pago recibido", "info"], sin_subir: ["Sin DNI", ""] };
     var v = m[estado] || [estado || "—", ""];
     return '<span class="ad-chip ' + v[1] + '">' + esc(v[0]) + "</span>";
   }
   function nombre(c) { if (!c || !c.perfil) return "Cliente sin perfil"; return ((c.perfil.nombres || "") + " " + (c.perfil.apellidos || "")).trim() || "Sin nombre"; }
   function completada(o) { return o.estado === "completada"; }
   function pendiente(o) { return o.estado === "pend_pago" || o.estado === "activa"; }
+  function porCobrar(o) { return o.estado === "pend_pago"; }       // paso 2: confirmar que llegó el pago
+  function porDepositar(o) { return o.estado === "activa"; }       // paso 3: depositar al cliente
+
+  /* ---------- los 4 pasos del cliente (los mismos que ve en su panel) ---------- */
+  function pasosCliente(c) {
+    var idn = c.docs[0], ie = idn ? idn.estado : "sin_subir";
+    var tarj = c.tarjetas.filter(function (t) { return !t.archivada; }), ctas = c.cuentas.filter(function (a) { return !a.archivada; });
+    var tOk = tarj.filter(function (t) { return t.estado === "verificada"; }).length, tRev = tarj.some(function (t) { return t.estado === "en_revision"; });
+    var hechas = c.ops.filter(completada).length;
+    return [
+      { n: "Identidad", e: ie === "verificado" ? "ok" : ie === "en_revision" ? "rev" : ie === "rechazado" ? "err" : "falta",
+        t: ie === "verificado" ? "Verificada" : ie === "en_revision" ? "Por verificar" : ie === "rechazado" ? "Rechazada" : "No subió su DNI" },
+      { n: "Tarjeta", e: tOk ? "ok" : tRev ? "rev" : tarj.length ? "err" : "falta",
+        t: tOk ? plural(tOk, "verificada", "verificadas") : tRev ? "Por verificar" : tarj.length ? "Rechazada" : "No registró tarjeta" },
+      { n: "Cuenta", e: ctas.length ? "ok" : "falta", t: ctas.length ? plural(ctas.length, "cuenta", "cuentas") : "No agregó cuenta" },
+      { n: "Operación", e: hechas ? "ok" : c.ops.some(pendiente) ? "rev" : "falta",
+        t: hechas ? plural(hechas, "depositada", "depositadas") : c.ops.some(porDepositar) ? "Por depositar" : c.ops.some(porCobrar) ? "Esperando pago" : "Sin operación" }
+    ];
+  }
+  /* qué sigue con este cliente y a quién le toca: primero lo del equipo, después lo del cliente */
+  function siguientePaso(c) {
+    var idn = c.docs[0], ie = idn ? idn.estado : "sin_subir";
+    var tarj = c.tarjetas.filter(function (t) { return !t.archivada; }), ctas = c.cuentas.filter(function (a) { return !a.archivada; });
+    var tRev = tarj.filter(function (t) { return t.estado === "en_revision"; }), tOk = tarj.some(function (t) { return t.estado === "verificada"; });
+    var dep = c.ops.filter(porDepositar)[0], cob = c.ops.filter(porCobrar)[0], ult = c.ultima;
+    if (ie === "en_revision") return { turno: "equipo", texto: "Verificar su identidad", boton: "Verificar", accion: "verificar", desde: idn.creado_en };
+    if (dep) return { turno: "equipo", texto: "Depositar " + dinero(dep.neto) + " · " + (dep.codigo || ""), boton: "Depositar", accion: "depositar", desde: dep.pago_recibido_en || dep.creado_en, op: dep };
+    if (cob) return { turno: "equipo", texto: "Confirmar el pago de " + dinero(cob.monto) + " · " + (cob.codigo || ""), boton: "Confirmar pago", accion: "cobrar", desde: cob.creado_en, op: cob };
+    if (ie === "verificado" && tRev.length) return { turno: "equipo", texto: "Verificar su tarjeta " + (tRev[0].banco || "") + " ····" + (tRev[0].ultimos4 || ""), boton: "Verificar", accion: "verificar", desde: tRev[0].creado_en };
+    if (ie === "sin_subir") return { turno: "cliente", texto: "Subir su DNI y su selfie", plantilla: "Falta su DNI", desde: c.perfil.creado_en };
+    if (ie === "rechazado") return { turno: "cliente", texto: "Volver a subir su DNI (fue rechazado)", plantilla: "Foto no se lee", desde: idn.revisado_en || idn.creado_en };
+    if (!tarj.length) return { turno: "cliente", texto: "Registrar su tarjeta de crédito", plantilla: "Falta su tarjeta", desde: idn.revisado_en || ult };
+    if (!tOk && !tRev.length) return { turno: "cliente", texto: "Corregir su tarjeta (fue rechazada)", plantilla: "Foto no se lee", desde: ult };
+    if (!ctas.length) return { turno: "cliente", texto: "Agregar su cuenta bancaria", plantilla: "Falta su cuenta", desde: ult };
+    if (!c.ops.some(completada)) return { turno: "cliente", texto: "Crear su primera operación", plantilla: "Crea tu operación", desde: ult };
+    return { turno: "listo", texto: "Al día" };
+  }
+  function pasosMiniHTML(c) {
+    return '<ol class="ad-pasos-mini" aria-label="Progreso">' + pasosCliente(c).map(function (p, i) {
+      return '<li class="' + p.e + '" title="' + esc(p.n + ": " + p.t) + '"><span>' + (p.e === "ok" ? "✓" : i + 1) + "</span><small>" + esc(p.n) + "</small></li>";
+    }).join("") + "</ol>";
+  }
+  function turnoHTML(t) { return '<span class="ad-turno-tag ' + t + '">' + { equipo: "Le toca al equipo", cliente: "Le toca al cliente", listo: "Al día" }[t] + "</span>"; }
+
+  /* la cuenta de destino de una operación, con su titular */
+  function cuentaDe(op) {
+    var c = op.user_id && datos.porId[op.user_id];
+    var a = c && op.cuenta_id ? c.cuentas.filter(function (x) { return x.id === op.cuenta_id; })[0] : null;
+    return { banco: (a && a.banco) || op.banco_cuenta || "", numero: (a && a.numero) || op.numero_cuenta || "", cci: (a && a.cci) || "",
+             tipo: (a && a.tipo) || "", moneda: (a && a.moneda) || "", titular: (a && a.titular) || "" };
+  }
+  function palabras(t) { return String(t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z ]/g, " ").split(/\s+/).filter(function (w) { return w.length > 2; }); }
+  function mismoTitular(a, b) {
+    var x = palabras(a), y = palabras(b);
+    if (!x.length || !y.length) return null;
+    return x.filter(function (w) { return y.indexOf(w) >= 0; }).length >= Math.min(2, x.length, y.length);
+  }
   function cancelada(o) { return o.estado === "cancelada"; }
   function sumar(l, campo) { return l.reduce(function (a, o) { return a + Number(o[campo] || 0); }, 0); }
   function estadoIdentidad(c) { return c.docs[0] ? c.docs[0].estado : "sin_subir"; }
@@ -1018,10 +1143,23 @@
 
   /* ---------- panel lateral: detalle de una operación ---------- */
   function cerrarDrawer() { var d = $("adDrawer"); if (d) d.remove(); }
+  function pasosOpHTML(op) {
+    var cerrada = cancelada(op);
+    var l = [["Solicitada", op.creado_en, true], ["Pago recibido", op.pago_recibido_en, porDepositar(op) || completada(op)], ["Depositada", op.completada_en, completada(op)]];
+    return '<ol class="ad-op-pasos' + (cerrada ? " cancelada" : "") + '">' + l.map(function (x, i) {
+      var hecho = x[2] && !(cerrada && i > 0), actual = !cerrada && !x[2] && l[i - 1] && l[i - 1][2];
+      return '<li class="' + (hecho ? "ok" : actual ? "actual" : "") + '"><span>' + (hecho ? "✓" : i + 1) + "</span><b>" + x[0] + "</b><small>" + (hecho && x[1] ? esc(fechaHora(x[1])) : actual ? "Pendiente" : "—") + "</small></li>";
+    }).join("") + "</ol>" + (cerrada ? '<p class="ad-alerta-txt">Operación cancelada' + (op.cancelada_motivo ? ": " + esc(op.cancelada_motivo) : "") + ".</p>" : "");
+  }
   function abrirOperacion(op) {
     cerrarDrawer();
-    var c = op.user_id && datos.porId[op.user_id];
+    var c = op.user_id && datos.porId[op.user_id], cta = cuentaDe(op), coincide = mismoTitular(cta.titular, op.nombre);
     function fila(k, v, extra) { return "<div><dt>" + esc(k) + "</dt><dd>" + esc(v || "—") + (extra || "") + "</dd></div>"; }
+    function copiar(v) { return puede("ver_cuentas") && v ? ' <button class="ad-copiar" data-copiar="' + esc(v) + '">Copiar</button>' : ""; }
+    var acciones = "";
+    if (porCobrar(op)) acciones = ((puede("cobrar") || puede("pagar")) ? '<button class="btn btn-outline-dark btn-sm" id="adDrCancelar">Cancelar</button>' : "") +
+      (puede("cobrar") ? '<button class="btn btn-primary btn-sm" id="adDrCobrar">Pago recibido</button>' : "");
+    if (porDepositar(op)) acciones = (puede("pagar") ? '<button class="btn btn-outline-dark btn-sm" id="adDrCancelar">Cancelar</button><button class="btn btn-primary btn-sm" id="adDrDepositar">Marcar depositado</button>' : "");
     var bg = document.createElement("div");
     bg.className = "ad-drawer-bg"; bg.id = "adDrawer";
     bg.innerHTML =
@@ -1029,27 +1167,39 @@
         '<header><div><span class="ad-sub">Operación</span><h3 id="adDrTit">' + esc(op.codigo || "") + '</h3><div style="margin-top:8px">' + chip(op.estado) + "</div></div>" +
           '<button class="ad-cerrar" id="adDrCerrar" aria-label="Cerrar">×</button></header>' +
         '<div class="ad-drawer-cuerpo">' +
-          '<div class="ad-drawer-total"><span>' + (completada(op) ? "Depositado al cliente" : pendiente(op) ? "Por depositar al cliente" : "Monto que iba a recibir") + "</span><b>" + dinero(op.neto) + "</b></div>" +
+          pasosOpHTML(op) +
+          '<div class="ad-drawer-total"><span>' + (completada(op) ? "Depositado al cliente" : porDepositar(op) ? "Por depositar al cliente" : porCobrar(op) ? "Cobrar a su tarjeta" : "Monto que iba a recibir") + "</span><b>" + dinero(porCobrar(op) ? op.monto : op.neto) + "</b></div>" +
           (op.canal === "whatsapp" ? '<div class="ad-aviso-wa">' + ICO.wa + "<div><b>Atendida por WhatsApp</b>" + (op.registrado_por ? "<span>Registrada por " + esc(op.registrado_por) + "</span>" : "") + (op.nota ? "<p>" + esc(op.nota) + "</p>" : "") + "</div></div>" : "") +
           '<p class="ad-bloque-tit">Cliente</p><dl class="ad-filas">' + fila("Nombre", op.nombre) + fila("DNI", op.documento) + fila("Celular", op.celular) + "</dl>" +
           '<p class="ad-bloque-tit">Dinero</p><dl class="ad-filas">' + fila("Cobrado a la tarjeta", dinero(op.monto)) + fila("Comisión", dinero(op.comision)) + fila("Recibe", dinero(op.neto)) + "</dl>" +
-          '<p class="ad-bloque-tit">Tarjeta y cuenta de destino</p><dl class="ad-filas">' + fila("Tarjeta", (op.banco_tarjeta || "—") + " ···· " + (op.ultimos4 || "")) + fila("Banco de destino", op.banco_cuenta) +
-            fila("Cuenta de destino", op.numero_cuenta, puede("ver_cuentas") && op.numero_cuenta ? '<button class="ad-copiar" id="adCopiarCta">Copiar</button>' : "") + "</dl>" +
-          '<p class="ad-bloque-tit">Fechas</p><dl class="ad-filas">' + fila("Solicitada", fechaHora(op.creado_en)) + fila("Depositada", op.completada_en ? fechaHora(op.completada_en) : "—") + "</dl>" +
+          '<p class="ad-bloque-tit">Tarjeta y cuenta de destino</p><dl class="ad-filas">' + fila("Tarjeta", (op.banco_tarjeta || "—") + " ···· " + (op.ultimos4 || "")) +
+            fila("Banco de destino", [cta.banco, cta.tipo, cta.moneda].filter(Boolean).join(" · ")) + fila("Cuenta de destino", cta.numero, copiar(cta.numero)) + (cta.cci ? fila("CCI", cta.cci, copiar(cta.cci)) : "") +
+            fila("Titular", cta.titular || "No registrado", coincide === true ? ' <span class="ad-chip ok">Coincide</span>' : coincide === false ? ' <span class="ad-chip err">No coincide</span>' : "") + "</dl>" +
+          '<p class="ad-bloque-tit">Registro</p><dl class="ad-filas">' + fila("Solicitada", fechaHora(op.creado_en)) + fila("Pago recibido", op.pago_recibido_en ? fechaHora(op.pago_recibido_en) : "—") +
+            fila("Depositada", op.completada_en ? fechaHora(op.completada_en) : "—") + (op.deposito_ref ? fila("N° de operación del depósito", op.deposito_ref) : "") + "</dl>" +
         "</div><footer>" +
           (c ? '<button class="btn btn-outline-dark btn-sm" id="adDrFicha">Ver ficha 360°</button>' : "") +
-          (puede("pagar") && pendiente(op) ? '<button class="btn btn-outline-dark btn-sm" id="adDrCancelar">Cancelar</button><button class="btn btn-primary btn-sm" id="adDrOk">Marcar como pagada</button>' : "") +
+          (verContacto() && op.celular ? '<button class="btn btn-outline-dark btn-sm ad-wa" id="adDrWa">' + ICO.wa + " WhatsApp</button>" : "") +
+          acciones +
         "</footer></aside>";
     document.body.appendChild(bg);
     bg.addEventListener("click", function (e) { if (e.target === bg) cerrarDrawer(); });
     $("adDrCerrar").addEventListener("click", cerrarDrawer);
     $("adDrCerrar").focus();
-    if ($("adCopiarCta")) $("adCopiarCta").addEventListener("click", function () {
-      try { navigator.clipboard.writeText(String(op.numero_cuenta)); IC.toast("Número de cuenta copiado.", "ok"); } catch (e) { IC.toast("No se pudo copiar.", "err"); }
-    });
+    enlazarCopiar(bg);
     if ($("adDrFicha")) $("adDrFicha").addEventListener("click", function () { cerrarDrawer(); abrirFicha(op.user_id); });
-    if ($("adDrOk")) $("adDrOk").addEventListener("click", function () { confirmarCompletada(op); });
+    if ($("adDrWa")) $("adDrWa").addEventListener("click", function () { waCliente(c ? c.perfil : { nombres: op.nombre, celular: op.celular }, c, porCobrar(op) ? "Datos de pago" : porDepositar(op) ? "Pago recibido" : "Saludo", op); });
+    if ($("adDrCobrar")) $("adDrCobrar").addEventListener("click", function () { confirmarPagoRecibido(op); });
+    if ($("adDrDepositar")) $("adDrDepositar").addEventListener("click", function () { confirmarDeposito(op); });
     if ($("adDrCancelar")) $("adDrCancelar").addEventListener("click", function () { confirmarCancelar(op); });
+  }
+  function enlazarCopiar(cont) {
+    cont.querySelectorAll("[data-copiar]").forEach(function (b) {
+      b.addEventListener("click", function (e) {
+        e.stopPropagation();
+        try { navigator.clipboard.writeText(b.dataset.copiar); IC.toast("Copiado: " + b.dataset.copiar, "ok"); } catch (er) { IC.toast("No se pudo copiar.", "err"); }
+      });
+    });
   }
 
   /* ---------- menú lateral en celulares ---------- */
@@ -1207,7 +1357,8 @@
                  det: esId ? "DNI y selfie" : [p.fila.banco, p.fila.ultimos4 ? "····" + p.fila.ultimos4 : ""].filter(Boolean).join(" ") };
       })
       .concat(datos.ops.filter(pendiente).map(function (o) {
-        return { f: o.creado_en, tipo: "pago", o: o, quien: o.nombre || "Cliente", accion: "Depositar", det: o.codigo || "", m: dinero(o.neto) };
+        var dep = porDepositar(o);
+        return { f: dep ? (o.pago_recibido_en || o.creado_en) : o.creado_en, tipo: "pago", o: o, quien: o.nombre || "Cliente", accion: dep ? "Depositar" : "Confirmar pago", det: o.codigo || "", m: dinero(dep ? o.neto : o.monto) };
       }))
       .sort(function (a, b) { return new Date(a.f) - new Date(b.f); });
 
@@ -1236,7 +1387,7 @@
       "</div>" +
       '<div class="ad-grid ad-g-3">' +
         '<section class="ad-card"><div class="ad-card-tit"><div><h3>Estado de las operaciones</h3><p>Solicitadas en el periodo</p></div></div>' +
-          dona([{ nombre: "Completadas", n: comp.length, color: "#22c55e" }, { nombre: "Pendientes de pago", n: enR.filter(pendiente).length, color: "#f59e0b" }, { nombre: "Canceladas", n: enR.filter(cancelada).length, color: "#ef4444" }]) + "</section>" +
+          dona([{ nombre: "Depositadas", n: comp.length, color: "#22c55e" }, { nombre: "Esperando pago", n: enR.filter(porCobrar).length, color: "#f59e0b" }, { nombre: "Por depositar", n: enR.filter(porDepositar).length, color: "#0ea5e9" }, { nombre: "Canceladas", n: enR.filter(cancelada).length, color: "#ef4444" }]) + "</section>" +
         '<section class="ad-card"><div class="ad-card-tit"><div><h3>Embudo de clientes</h3><p>De los ' + plural(nuevos.length, "cliente nuevo", "clientes nuevos") + " del periodo</p></div></div>" +
           (nuevos.length ? barrasH([
             { nombre: "Se registraron", v: nuevos.length, texto: String(nuevos.length), extra: "100%" },
@@ -1255,7 +1406,7 @@
     enlazarSeg("adDashMet", function (v) { dash.metrica = v; render(); });
     enlazarSeg("adDashGran", function (v) { dash.gran = v; render(); });
     cont.querySelectorAll("[data-at]").forEach(function (b) {
-      b.addEventListener("click", function () { var it = items[+b.dataset.at]; if (it.tipo === "pago") abrirOperacion(it.o); else { pend.tipo = "todo"; irA("pendientes"); } });
+      b.addEventListener("click", function () { var it = items[+b.dataset.at]; if (it.tipo === "pago") abrirOperacion(it.o); else { pend.tipo = "todo"; pend.paso = "verificar"; irA("pendientes"); } });
     });
     cont.querySelectorAll("[data-bar]").forEach(function (b) {
       b.addEventListener("click", function () { var t = top[+b.dataset.bar]; if (t && t.id && datos.porId[t.id]) abrirFicha(t.id); });
@@ -1263,8 +1414,9 @@
   }
 
   /* ---------- Por revisar ---------- */
-  function tarjetaPendiente(item, i) {
+  function tarjetaPendiente(item, i, turno) {
     var c = item.cliente, p = (c && c.perfil) || {}, f = item.fila, esId = item.clase === "identidad";
+    var bloqueada = !esId && (!c || estadoIdentidad(c) !== "verificado");
     var fotos = esId
       ? [["DNI — frente", f.dni_frontal, f.tiene_dni_frontal], ["DNI — reverso", f.dni_posterior, f.tiene_dni_posterior], ["Selfie con DNI", f.selfie, f.tiene_selfie]]
       : [["Tarjeta (frente) o estado de cuenta", f.foto_frontal, f.tiene_foto_frontal]].concat(f.foto_posterior || f.tiene_foto_posterior ? [["Tarjeta — reverso", f.foto_posterior, f.tiene_foto_posterior]] : []);
@@ -1275,12 +1427,13 @@
     var espera = (Date.now() - new Date(f.creado_en)) / 36e5;
     return '<article class="ad-card ad-rev">' +
       '<header class="ad-rev-cab">' +
-        '<div class="ad-rev-quien">' + avatarHTML(nombre(c), null) + "<div>" +
+        '<div class="ad-rev-quien">' + (turno ? '<span class="ad-turno" title="Orden en la fila">#' + turno + "</span>" : "") + avatarHTML(nombre(c), null) + "<div>" +
           '<div class="ad-rev-linea"><span class="ad-tipo ' + (esId ? "t-id" : "t-card") + '">' + (esId ? "Identidad" : "Tarjeta") + "</span>" + chip(f.estado) +
             '<span class="ad-espera' + (espera > 24 ? " tarde" : "") + '">Esperando ' + esc(hace(f.creado_en).replace(/^hace /, "")) + "</span></div>" +
           "<h3>" + esc(nombre(c)) + "</h3></div></div>" +
         '<div class="ad-rev-der">' + (c ? atencionHTML(c, true) : "") + "</div>" +
       "</header>" +
+      (bloqueada ? '<div class="ad-orden-aviso">' + ICO.mano + "<span><b>Primero su identidad.</b> " + (c && estadoIdentidad(c) === "en_revision" ? "Su DNI está en esta misma fila, más arriba: apruébalo antes que la tarjeta." : "Su DNI aún no está verificado: pídele que lo suba o lo corrija. Puedes rechazar la tarjeta, pero no aprobarla.") + "</span></div>" : "") +
       '<div class="ad-rev-cuerpo">' +
         '<div class="ad-rev-fotos' + (!verFotos() ? " sin" : fotos.length === 1 ? " una" : "") + '">' +
           (!verFotos()
@@ -1294,7 +1447,7 @@
       '<footer class="ad-acciones"><div class="ad-acciones-izq"><button class="btn btn-outline-dark btn-sm" data-ficha-p="' + i + '">Ver ficha 360°</button>' +
         (verContacto() && c ? '<button class="btn btn-outline-dark btn-sm ad-wa" data-wa="' + i + '" title="Escribir por WhatsApp" aria-label="Escribir por WhatsApp">' + ICO.wa + " WhatsApp</button>" : "") + "</div>" +
         (puedeRevisar()
-          ? '<div class="ad-acciones-der"><button class="btn btn-danger btn-sm" data-no="' + i + '">Rechazar</button><button class="btn btn-primary btn-sm" data-si="' + i + '" disabled title="Marca primero la lista de control">Aprobar</button></div>'
+          ? '<div class="ad-acciones-der"><button class="btn btn-danger btn-sm" data-no="' + i + '">Rechazar</button><button class="btn btn-primary btn-sm" data-si="' + i + '" disabled' + (bloqueada ? ' data-bloq="1" title="Primero verifica su identidad"' : ' title="Marca primero la lista de control"') + '>Aprobar</button></div>'
           : '<span class="ad-sub">Tu puesto no aprueba ni rechaza: avisa a Verificación o a tu supervisor.</span>') +
       "</footer></article>";
   }
@@ -1309,28 +1462,161 @@
     return '<fieldset class="ad-control" data-control="' + i + '"><legend>Antes de aprobar, revisa:</legend>' +
       l.map(function (t, k) { return '<label><input type="checkbox" data-c="' + k + '"><span>' + esc(t) + "</span></label>"; }).join("") + "</fieldset>";
   }
+  /* ---------- Bandeja de trabajo: verificar → confirmar pago → depositar ---------- */
+  var PASOS_TRABAJO = [
+    ["verificar", "1", "Verificar", "Identidad y tarjeta", "Verificación"],
+    ["cobrar", "2", "Confirmar pago", "Cobro a su tarjeta", "Verificación o Tesorería"],
+    ["depositar", "3", "Depositar", "Al cliente", "Tesorería"]
+  ];
+  function ordenVerificar(l) {
+    var primero = {};
+    l.forEach(function (p) { var k = p.fila.user_id, f = new Date(p.fila.creado_en).getTime(); if (!(k in primero) || f < primero[k]) primero[k] = f; });
+    return l.slice().sort(function (a, b) {
+      return (primero[a.fila.user_id] - primero[b.fila.user_id]) || ((a.clase === "identidad" ? 0 : 1) - (b.clase === "identidad" ? 0 : 1)) || (new Date(a.fila.creado_en) - new Date(b.fila.creado_en));
+    });
+  }
+  function colas() {
+    var t = function (o) { return new Date(o.pago_recibido_en || o.creado_en).getTime(); };
+    return {
+      verificar: ordenVerificar(datos.pendientes),
+      cobrar: datos.ops.filter(porCobrar).sort(function (a, b) { return new Date(a.creado_en) - new Date(b.creado_en); }),
+      depositar: datos.ops.filter(porDepositar).sort(function (a, b) { return t(a) - t(b); }),
+      proceso: datos.clientes.map(function (c) { return { c: c, s: siguientePaso(c) }; }).filter(function (x) { return x.s.turno !== "listo"; })
+    };
+  }
+  function miParte() { return { verificar: puedeRevisar(), cobrar: puede("cobrar"), depositar: puede("pagar") }; }
+  function porHacer(q) {
+    var m = miParte(), mio = 0, todo = q.verificar.length + q.cobrar.length + q.depositar.length;
+    ["verificar", "cobrar", "depositar"].forEach(function (k) { if (m[k]) mio += q[k].length; });
+    return (m.verificar || m.cobrar || m.depositar) ? mio : todo;
+  }
+  function guiaHTML(texto, nota) { return '<div class="ad-guia">' + ICO.check + "<div><p>" + texto + "</p>" + (nota ? '<p class="ad-guia-nota">' + esc(nota) + "</p>" : "") + "</div></div>"; }
+  function vacioHTML(t, p) { return '<div class="ad-vacio"><div class="ad-vacio-ico">✓</div><h3>' + esc(t) + "</h3><p>" + esc(p) + "</p></div>"; }
   function vistaPendientes(cont) {
-    var todos = datos.pendientes, nId = todos.filter(function (p) { return p.clase === "identidad"; }).length;
-    if (!todos.length) { cont.innerHTML = '<div class="ad-vacio"><div class="ad-vacio-ico">✓</div><h3>Todo al día</h3><p>No hay solicitudes esperando revisión.</p></div>'; return; }
-    var lista = todos.filter(function (p) { return pend.tipo === "todo" || (pend.tipo === "id" ? p.clase === "identidad" : p.clase === "tarjeta"); });
+    var q = colas(), m = miParte(), orden = ["verificar", "cobrar", "depositar"];
+    if (!pend.paso) pend.paso = orden.filter(function (k) { return m[k] && q[k].length; })[0] || orden.filter(function (k) { return q[k].length; })[0] || "proceso";
     cont.innerHTML =
+      '<nav class="ad-flujo" aria-label="Pasos del trabajo">' + PASOS_TRABAJO.map(function (p, i) {
+        var n = q[p[0]].length, on = pend.paso === p[0];
+        return (i ? '<span class="ad-flujo-flecha" aria-hidden="true">' + ICO.chev + "</span>" : "") +
+          '<button class="ad-flujo-paso' + (on ? " on" : "") + (m[p[0]] ? " mio" : "") + '" data-paso="' + p[0] + '"' + (on ? ' aria-current="step"' : "") + ">" +
+          '<span class="num">' + p[1] + '</span><span class="txt"><b>' + p[2] + "</b><small>" + p[3] + " · " + p[4] + "</small></span>" +
+          '<span class="cuenta' + (n ? "" : " cero") + '" aria-label="' + plural(n, "pendiente", "pendientes") + '">' + n + "</span></button>";
+      }).join("") +
+      '<button class="ad-flujo-paso aparte' + (pend.paso === "proceso" ? " on" : "") + '" data-paso="proceso"><span class="num">' + ICO.persona + '</span><span class="txt"><b>Clientes en proceso</b><small>Quién va en qué paso</small></span>' +
+        '<span class="cuenta' + (q.proceso.length ? "" : " cero") + '">' + q.proceso.length + "</span></button></nav>" +
+      '<div id="adBandeja"></div>';
+    cont.querySelectorAll("[data-paso]").forEach(function (b) { b.addEventListener("click", function () { pend.paso = b.dataset.paso; pend.pag = 1; render(); }); });
+    ({ verificar: bandejaVerificar, cobrar: bandejaCobrar, depositar: bandejaDepositar, proceso: bandejaProceso })[pend.paso]($("adBandeja"), q);
+  }
+  function bandejaVerificar(cont, q) {
+    var P = datos.pendientes, todos = q.verificar, nId = todos.filter(function (p) { return p.clase === "identidad"; }).length;
+    var guia = guiaHTML("Revisa en orden de llegada. De cada cliente, <b>primero su identidad y después su tarjeta</b>: una tarjeta no se aprueba si el DNI no está verificado.",
+      puedeRevisar() ? null : "Tu puesto no aprueba ni rechaza: avisa a Verificación o a tu supervisor.");
+    if (!todos.length) { cont.innerHTML = guia + vacioHTML("Nada por verificar", "Cuando un cliente suba su DNI o registre una tarjeta, aparecerá aquí."); return; }
+    var lista = todos.filter(function (p) { return pend.tipo === "todo" || (pend.tipo === "id" ? p.clase === "identidad" : p.clase === "tarjeta"); });
+    cont.innerHTML = guia +
       '<div class="ad-barra">' + seg("adPendTipo", [["todo", "Todo (" + todos.length + ")"], ["id", "Identidad (" + nId + ")"], ["tarj", "Tarjetas (" + (todos.length - nId) + ")"]], pend.tipo) +
         '<span class="ad-sub" style="margin-left:auto">Primero lo que más tiempo lleva esperando</span></div>' +
-      (lista.length ? '<div class="ad-revision">' + lista.map(function (it) { return tarjetaPendiente(it, todos.indexOf(it)); }).join("") + "</div>" : '<div class="ad-vacio"><h3>Nada en esta categoría</h3></div>');
+      (lista.length ? '<div class="ad-revision">' + lista.map(function (it) { return tarjetaPendiente(it, P.indexOf(it), todos.indexOf(it) + 1); }).join("") + "</div>" : vacioHTML("Nada en esta categoría", "Prueba con «Todo»."));
     enlazarSeg("adPendTipo", function (v) { pend.tipo = v; render(); });
     if (verFotos()) pintarFotos(cont);
-    cont.querySelectorAll("[data-si]").forEach(function (b) { b.addEventListener("click", function () { accion(function () { return decidir(todos[+b.dataset.si], true); }, b, "revisar"); }); });
+    cont.querySelectorAll("[data-si]").forEach(function (b) { b.addEventListener("click", function () { accion(function () { return decidir(P[+b.dataset.si], true); }, b, "revisar"); }); });
     cont.querySelectorAll("[data-control]").forEach(function (f) {
       f.addEventListener("change", function () {
         var listo = Array.prototype.every.call(f.querySelectorAll("input"), function (x) { return x.checked; });
         var b = cont.querySelector('[data-si="' + f.dataset.control + '"]');
-        if (b) { b.disabled = !listo; b.title = listo ? "" : "Marca primero la lista de control"; }
+        if (b && !b.dataset.bloq) { b.disabled = !listo; b.title = listo ? "" : "Marca primero la lista de control"; }
       });
     });
-    cont.querySelectorAll("[data-no]").forEach(function (b) { b.addEventListener("click", function () { pedirMotivo(todos[+b.dataset.no]); }); });
-    cont.querySelectorAll("[data-wa]").forEach(function (b) { b.addEventListener("click", function () { var it = todos[+b.dataset.wa]; waCliente(it.cliente ? it.cliente.perfil : null, it.cliente); }); });
+    cont.querySelectorAll("[data-no]").forEach(function (b) { b.addEventListener("click", function () { pedirMotivo(P[+b.dataset.no]); }); });
+    cont.querySelectorAll("[data-wa]").forEach(function (b) { b.addEventListener("click", function () { var it = P[+b.dataset.wa]; waCliente(it.cliente ? it.cliente.perfil : null, it.cliente, it.cliente ? siguientePaso(it.cliente).plantilla : null); }); });
     enlazarAtencion(cont);
-    cont.querySelectorAll("[data-ficha-p]").forEach(function (b) { b.addEventListener("click", function () { var it = todos[+b.dataset.fichaP]; if (it.cliente) abrirFicha(it.cliente.id); }); });
+    cont.querySelectorAll("[data-ficha-p]").forEach(function (b) { b.addEventListener("click", function () { var it = P[+b.dataset.fichaP]; if (it.cliente) abrirFicha(it.cliente.id); }); });
+  }
+  /* tarjeta de una operación en la fila de cobro o de depósito */
+  function opCabHTML(o, i, cuando, tarde) {
+    var c = o.user_id && datos.porId[o.user_id];
+    return '<header class="ad-op-cab"><span class="ad-turno" title="Orden en la fila">#' + (i + 1) + "</span>" + avatarHTML(o.nombre || "Cliente", null) +
+      '<div class="quien"><h3>' + esc(o.nombre || "Cliente") + '</h3><p><b>' + esc(o.codigo || "") + "</b>" + (o.canal === "whatsapp" ? ' <span class="ad-canal">' + ICO.wa + "WhatsApp</span>" : "") +
+        (c && c.nivel && c.nivel !== "basico" ? ' <span class="ad-nivel ' + c.nivel + '">' + NIVEL[c.nivel] + "</span>" : "") + "</p></div>" +
+      '<div class="ad-op-der"><span class="ad-espera' + (tarde ? " tarde" : "") + '">' + esc(cuando) + "</span>" + (c ? atencionHTML(c, true) : "") + "</div></header>";
+  }
+  function opBotonesIzq(o, i) {
+    return '<div class="ad-acciones-izq"><button class="btn btn-outline-dark btn-sm" data-op-ver="' + i + '">Detalle</button>' +
+      (verContacto() && o.celular ? '<button class="btn btn-outline-dark btn-sm ad-wa" data-op-wa="' + i + '">' + ICO.wa + " WhatsApp</button>" : "") + "</div>";
+  }
+  function bandejaCobrar(cont, q) {
+    var l = q.cobrar;
+    var guia = guiaHTML("<b>1.</b> Envía al cliente el link o los datos de pago por WhatsApp. <b>2.</b> Revisa que el pago llegó a tu cuenta de recaudo o a la pasarela. <b>3.</b> Pulsa «Pago recibido»: la operación pasa a Depositar.",
+      puede("cobrar") ? null : "Tu puesto no confirma pagos: lo hacen Verificación, Tesorería o tu supervisor.");
+    if (!l.length) { cont.innerHTML = guia + vacioHTML("No hay pagos por confirmar", "Cuando un cliente cree una operación, aparecerá aquí."); return; }
+    cont.innerHTML = guia + '<div class="ad-cola">' + l.map(function (o, i) {
+      return '<article class="ad-card ad-op">' + opCabHTML(o, i, "Solicitada " + hace(o.creado_en), (Date.now() - new Date(o.creado_en)) / 36e5 > 3) +
+        '<div class="ad-op-montos"><div><span>Cobrar a su tarjeta</span><b>' + dinero(o.monto) + "</b><small>" + esc((o.banco_tarjeta || "—") + " ···· " + (o.ultimos4 || "")) + "</small></div>" +
+          '<span class="ad-op-flecha" aria-hidden="true">' + ICO.chev + "</span>" +
+          '<div><span>Después se deposita</span><b>' + dinero(o.neto) + "</b><small>Comisión " + dinero(o.comision) + "</small></div></div>" +
+        '<footer class="ad-acciones">' + opBotonesIzq(o, i) + '<div class="ad-acciones-der">' +
+          ((puede("cobrar") || puede("pagar")) ? '<button class="btn btn-outline-dark btn-sm" data-op-cancelar="' + i + '">Cancelar</button>' : "") +
+          (puede("cobrar") ? '<button class="btn btn-primary btn-sm" data-op-cobrar="' + i + '">Pago recibido</button>' : "") + "</div></footer></article>";
+    }).join("") + "</div>";
+    enlazarCola(cont, l, "Datos de pago");
+  }
+  function bandejaDepositar(cont, q) {
+    var l = q.depositar;
+    var guia = guiaHTML("<b>1.</b> Copia la cuenta y transfiere <b>lo que recibe el cliente</b> (no el monto cobrado). <b>2.</b> Revisa que el titular de la cuenta sea el cliente. <b>3.</b> Pulsa «Marcar depositado» y escribe el N° de operación del banco.",
+      puede("pagar") ? null : "Tu puesto no marca depósitos: lo hacen Tesorería o tu supervisor.");
+    if (!l.length) { cont.innerHTML = guia + vacioHTML("No hay depósitos pendientes", "Cuando se confirme el pago de una operación, aparecerá aquí."); return; }
+    cont.innerHTML = guia + '<div class="ad-cola">' + l.map(function (o, i) {
+      var cta = cuentaDe(o), coincide = mismoTitular(cta.titular, o.nombre), desde = o.pago_recibido_en || o.creado_en;
+      function dato(k, v, copiar) { return "<div><dt>" + esc(k) + "</dt><dd>" + esc(v || "—") + (copiar && v && puede("ver_cuentas") ? ' <button class="ad-copiar" data-copiar="' + esc(v) + '">Copiar</button>' : "") + "</dd></div>"; }
+      return '<article class="ad-card ad-op deposito">' + opCabHTML(o, i, (o.pago_recibido_en ? "Pago confirmado " : "Solicitada ") + hace(desde), (Date.now() - new Date(desde)) / 36e5 > 2) +
+        '<div class="ad-op-dep"><div class="ad-op-total"><span>Depositar</span><b>' + dinero(o.neto) + "</b><small>Se cobró " + dinero(o.monto) + " · comisión " + dinero(o.comision) + "</small></div>" +
+          '<dl class="ad-filas compacto">' + dato("Banco", [cta.banco, cta.tipo, cta.moneda].filter(Boolean).join(" · ")) + dato("N° de cuenta", cta.numero, true) + (cta.cci ? dato("CCI", cta.cci, true) : "") +
+            "<div><dt>Titular</dt><dd>" + esc(cta.titular || "No registrado") + (coincide === true ? ' <span class="ad-chip ok">Coincide</span>' : coincide === false ? ' <span class="ad-chip err">No coincide</span>' : ' <span class="ad-chip">Confírmalo</span>') + "</dd></div></dl></div>" +
+        '<footer class="ad-acciones">' + opBotonesIzq(o, i) + '<div class="ad-acciones-der">' +
+          (puede("pagar") ? '<button class="btn btn-outline-dark btn-sm" data-op-cancelar="' + i + '">Cancelar</button><button class="btn btn-primary btn-sm" data-op-depositar="' + i + '">Marcar depositado</button>' : "") +
+        "</div></footer></article>";
+    }).join("") + "</div>";
+    enlazarCola(cont, l, "Pago recibido");
+  }
+  function enlazarCola(cont, l, plantilla) {
+    function op(b, k) { return l[+b.dataset[k]]; }
+    cont.querySelectorAll("[data-op-ver]").forEach(function (b) { b.addEventListener("click", function () { abrirOperacion(op(b, "opVer")); }); });
+    cont.querySelectorAll("[data-op-wa]").forEach(function (b) { b.addEventListener("click", function () { var o = op(b, "opWa"), c = o.user_id && datos.porId[o.user_id]; waCliente(c ? c.perfil : { nombres: o.nombre, celular: o.celular }, c, plantilla, o); }); });
+    cont.querySelectorAll("[data-op-cobrar]").forEach(function (b) { b.addEventListener("click", function () { confirmarPagoRecibido(op(b, "opCobrar")); }); });
+    cont.querySelectorAll("[data-op-depositar]").forEach(function (b) { b.addEventListener("click", function () { confirmarDeposito(op(b, "opDepositar")); }); });
+    cont.querySelectorAll("[data-op-cancelar]").forEach(function (b) { b.addEventListener("click", function () { confirmarCancelar(op(b, "opCancelar")); }); });
+    enlazarCopiar(cont); enlazarAtencion(cont);
+  }
+  function bandejaProceso(cont, q) {
+    var l = q.proceso, eq = l.filter(function (x) { return x.s.turno === "equipo"; }), cl = l.filter(function (x) { return x.s.turno === "cliente"; });
+    if (!pend.proc) pend.proc = eq.length ? "equipo" : "cliente";
+    var t = function (x) { return new Date(x.s.desde || 0).getTime(); };
+    /* lo del equipo: primero lo más antiguo; lo del cliente: primero los más recientes (son los más fáciles de recuperar) */
+    var vis = pend.proc === "equipo" ? eq.slice().sort(function (a, b) { return t(a) - t(b); })
+            : (pend.proc === "cliente" ? cl : l).slice().sort(function (a, b) { return a.s.turno === b.s.turno ? t(b) - t(a) : (a.s.turno === "equipo" ? -1 : 1); });
+    var pag = pagina(vis, pend);
+    cont.innerHTML = guiaHTML("Los mismos 4 pasos que ve el cliente en su panel. <b>Le toca al equipo</b>: hay algo que verificar, cobrar o depositar. <b>Le toca al cliente</b>: escríbele para que avance; el mensaje ya viene listo.") +
+      '<div class="ad-barra">' + seg("adProc", [["equipo", "Le toca al equipo (" + eq.length + ")"], ["cliente", "Le toca al cliente (" + cl.length + ")"], ["todos", "Todos (" + l.length + ")"]], pend.proc) + "</div>" +
+      (vis.length ? '<div class="ad-tabla-wrap"><table class="ad-tabla cards ad-proceso"><thead><tr><th>Cliente</th><th>Progreso</th><th>Siguiente paso</th><th>Esperando</th><th></th></tr></thead><tbody>' +
+        pag.map(function (x, i) {
+          var boton = x.s.turno === "equipo" ? '<button class="btn btn-primary btn-sm" data-ir="' + i + '">' + esc(x.s.boton) + "</button>"
+                    : (verContacto() && x.c.perfil.celular ? '<button class="btn btn-outline-dark btn-sm ad-wa" data-rec="' + i + '">' + ICO.wa + " Recordar</button>" : "");
+          return '<tr class="fila-link" tabindex="0" data-k="' + i + '"><td data-label="Cliente"><b>' + esc(nombre(x.c)) + '</b><span class="ad-sub">' + esc((x.c.perfil.tipo_doc || "DNI") + " " + (x.c.perfil.documento || "")) + "</span></td>" +
+            '<td data-label="Progreso">' + pasosMiniHTML(x.c) + "</td>" +
+            '<td data-label="Siguiente paso">' + turnoHTML(x.s.turno) + '<span class="ad-sig">' + esc(x.s.texto) + "</span></td>" +
+            '<td data-label="Esperando" class="fecha">' + esc(x.s.desde ? hace(x.s.desde).replace(/^hace /, "") : "—") + "</td>" +
+            '<td data-label="">' + boton + "</td></tr>";
+        }).join("") + "</tbody></table></div>" + paginador(vis.length, pend, "proc", ["cliente", "clientes"])
+        : vacioHTML(pend.proc === "equipo" ? "Nada pendiente del equipo" : "Nadie en proceso", "Todo al día por aquí."));
+    enlazarSeg("adProc", function (v) { pend.proc = v; pend.pag = 1; render(); });
+    enlazarPaginador(cont, "proc", pend);
+    filasClicables(cont, function (k) { abrirFicha(pag[+k].c.id); });
+    cont.querySelectorAll("[data-ir]").forEach(function (b) {
+      b.addEventListener("click", function () { var x = pag[+b.dataset.ir]; if (x.s.op) abrirOperacion(x.s.op); else { pend.paso = x.s.accion; render(); } });
+    });
+    cont.querySelectorAll("[data-rec]").forEach(function (b) { b.addEventListener("click", function () { var x = pag[+b.dataset.rec]; waCliente(x.c.perfil, x.c, x.s.plantilla); }); });
   }
 
   /* ---------- Clientes ---------- */
@@ -1392,7 +1678,7 @@
     else if (idn.estado === "en_revision") avisos.push(["warn", "Su identidad espera revisión desde " + fechaHora(idn.creado_en) + "."]);
     else if (idn.estado === "rechazado") avisos.push(["err", "Identidad rechazada" + (idn.motivo ? ": «" + idn.motivo + "»" : "") + "."]);
     c.tarjetas.filter(function (t) { return t.estado === "en_revision"; }).forEach(function (t) { avisos.push(["warn", "Tarjeta " + (t.banco || "") + " ····" + (t.ultimos4 || "") + " espera revisión."]); });
-    if (pp.length) avisos.push(["warn", plural(pp.length, "operación pendiente", "operaciones pendientes") + " de pago por " + dinero(sumar(pp, "neto")) + "."]);
+    if (pp.length) avisos.push(["warn", plural(pp.length, "operación abierta", "operaciones abiertas") + ": " + pp.map(function (o) { return (o.codigo || "") + " (" + (porDepositar(o) ? "por depositar" : "esperando pago") + ")"; }).join(", ") + "."]);
     if (verContacto()) {
       var cel = String(p.celular || "").replace(/\D/g, ""), mail = String(p.email || "").toLowerCase();
       datos.clientes.forEach(function (o) {
@@ -1406,7 +1692,11 @@
     linea.push([p.creado_en, "Se registró", true]);
     c.docs.forEach(function (d) { linea.push([d.creado_en, "Subió su DNI y selfie", true]); });
     c.tarjetas.forEach(function (t) { linea.push([t.creado_en, "Registró la tarjeta " + (t.banco || "") + " ····" + (t.ultimos4 || ""), true]); });
-    c.ops.forEach(function (o) { linea.push([o.creado_en, "Pidió la operación " + (o.codigo || "") + " por " + dinero(o.monto), true]); if (o.completada_en && !(esAdmin() && hay.historial)) linea.push([o.completada_en, "Operación " + (o.codigo || "") + " pagada", false]); });
+    c.ops.forEach(function (o) {
+      linea.push([o.creado_en, "Pidió la operación " + (o.codigo || "") + " por " + dinero(o.monto), true]);
+      if (o.pago_recibido_en && !(esAdmin() && hay.historial)) linea.push([o.pago_recibido_en, "Pago confirmado de la operación " + (o.codigo || ""), false]);
+      if (o.completada_en && !(esAdmin() && hay.historial)) linea.push([o.completada_en, "Operación " + (o.codigo || "") + " depositada" + (o.deposito_ref ? " (N° " + o.deposito_ref + ")" : ""), false]);
+    });
     linea.sort(function (a, b) { return new Date(b[0]) - new Date(a[0]); });
     var fotosId = idn ? [["DNI — frente", idn.dni_frontal, idn.tiene_dni_frontal], ["DNI — reverso", idn.dni_posterior, idn.tiene_dni_posterior], ["Selfie con DNI", idn.selfie, idn.tiene_selfie]] : [];
 
@@ -1426,6 +1716,14 @@
         '<div class="ad-360-kpis"><div><span>Efectivizado</span><b>' + dinero(sumar(comp, "monto")) + "</b></div><div><span>Comisión generada</span><b>" + dinero(sumar(comp, "comision")) + "</b></div>" +
           "<div><span>Operaciones</span><b>" + comp.length + " de " + c.ops.length + "</b></div><div><span>Ticket promedio</span><b>" + dinero(comp.length ? sumar(comp, "monto") / comp.length : 0) + "</b></div>" +
           "<div><span>Última operación</span><b>" + esc(ultimaOp ? fecha(ultimaOp.creado_en) : "—") + "</b></div></div></section>" +
+      (function () {
+        var sp = siguientePaso(c);
+        return '<section class="ad-card ad-progreso"><div class="ad-card-tit"><div><h3>Progreso del cliente</h3><p>Los mismos 4 pasos que ve en su panel</p></div>' + turnoHTML(sp.turno) + "</div>" +
+          '<ol class="ad-pasos">' + pasosCliente(c).map(function (x, i) { return '<li class="' + x.e + '"><span class="n">' + (x.e === "ok" ? "✓" : i + 1) + "</span><div><b>" + esc(x.n) + "</b><small>" + esc(x.t) + "</small></div></li>"; }).join("") + "</ol>" +
+          (sp.turno !== "listo" ? '<div class="ad-siguiente"><span><b>Siguiente paso:</b> ' + esc(sp.texto) + "</span>" +
+            (sp.turno === "equipo" ? '<button class="btn btn-primary btn-sm" id="adSigPaso">' + esc(sp.boton) + "</button>" : (verContacto() && p.celular ? '<button class="btn btn-outline-dark btn-sm ad-wa" id="adSigPaso">' + ICO.wa + " Recordar por WhatsApp</button>" : "")) + "</div>" : "") +
+          "</section>";
+      })() +
       '<div class="ad-360">' +
         "<div>" +
           '<section class="ad-card"><div class="ad-card-tit"><div><h3>Identidad y documentos</h3><p>DNI, selfie y tarjetas registradas</p></div></div>' +
@@ -1464,7 +1762,13 @@
 
     if (verFotos()) pintarFotos(cont);
     $("adVolver").addEventListener("click", function () { irA("clientes"); });
-    if ($("adWaFicha")) $("adWaFicha").addEventListener("click", function () { waCliente(p, c); });
+    if ($("adWaFicha")) $("adWaFicha").addEventListener("click", function () { waCliente(p, c, siguientePaso(c).plantilla); });
+    if ($("adSigPaso")) $("adSigPaso").addEventListener("click", function () {
+      var sp = siguientePaso(c);
+      if (sp.turno === "cliente") return waCliente(p, c, sp.plantilla);
+      if (sp.op) return abrirOperacion(sp.op);
+      pend.paso = sp.accion; irA("pendientes");
+    });
     enlazarAtencion(cont);
     if ($("adEliminarCli")) $("adEliminarCli").addEventListener("click", function () { pedirEliminarCliente(c); });
     filasClicables(cont, function (k) { abrirOperacion(c.ops[+k]); });
@@ -1480,7 +1784,8 @@
     var enR = datos.ops.filter(function (o) { return enRango(o.creado_en, ops.rango); });
     var q = ops.q.trim().toLowerCase();
     var lista = enR.filter(function (o) {
-      if (ops.filtro === "pend_pago" && !pendiente(o)) return false;
+      if (ops.filtro === "pend_pago" && !porCobrar(o)) return false;
+      if (ops.filtro === "activa" && !porDepositar(o)) return false;
       if (ops.filtro === "completada" && !completada(o)) return false;
       if (ops.filtro === "cancelada" && !cancelada(o)) return false;
       if (!q) return true;
@@ -1489,21 +1794,21 @@
     var f = { fecha: function (a, b) { return new Date(a.creado_en) - new Date(b.creado_en); }, monto: function (a, b) { return Number(a.monto) - Number(b.monto); }, codigo: function (a, b) { return String(a.codigo).localeCompare(String(b.codigo)); } }[ops.orden];
     lista.sort(function (a, b) { return f(a, b) * ops.dir; });
     var vis = pagina(lista, ops);
-    var filtros = [["todas", "Todas", enR.length], ["pend_pago", "Por pagar", enR.filter(pendiente).length], ["completada", "Completadas", enR.filter(completada).length], ["cancelada", "Canceladas", enR.filter(cancelada).length]];
+    var filtros = [["todas", "Todas", enR.length], ["pend_pago", "Esperando pago", enR.filter(porCobrar).length], ["activa", "Por depositar", enR.filter(porDepositar).length], ["completada", "Depositadas", enR.filter(completada).length], ["cancelada", "Canceladas", enR.filter(cancelada).length]];
     cont.innerHTML =
       '<div class="ad-barra"><div class="ad-buscador">' + ICO.buscar + '<input id="adBuscarOps" type="search" aria-label="Buscar operaciones" placeholder="Buscar por código, cliente, DNI o tarjeta" value="' + esc(ops.q) + '"></div>' +
         '<div class="ad-filtros">' + filtros.map(function (x) { return '<button class="ad-filtro' + (ops.filtro === x[0] ? " on" : "") + '" data-fo="' + x[0] + '">' + x[1] + '<span class="n">' + x[2] + "</span></button>"; }).join("") + "</div>" +
         (puede("exportar") ? '<button class="ad-boton-sec ad-excel" id="adExpOps">' + ICO.excel + "<span>Excel</span></button>" : "") +
         (puede("registrar_ops") ? '<button class="btn btn-primary btn-sm ad-btn-wa" id="adNuevaWa">' + ICO.wa + " Registrar por WhatsApp</button>" : "") + "</div>" +
       (lista.length
-        ? '<div class="ad-tabla-wrap"><table class="ad-tabla cards"><thead><tr>' + th("Código", "codigo", ops) + th("Cliente") + th("Monto", "monto", ops, "dinero") + th("Comisión", null, null, "dinero") + th("Recibe", null, null, "dinero") + th("Estado") + th("Fecha", "fecha", ops) + (puede("pagar") ? th("") : "") + "</tr></thead><tbody>" +
+        ? '<div class="ad-tabla-wrap"><table class="ad-tabla cards"><thead><tr>' + th("Código", "codigo", ops) + th("Cliente") + th("Monto", "monto", ops, "dinero") + th("Comisión", null, null, "dinero") + th("Recibe", null, null, "dinero") + th("Estado") + th("Fecha", "fecha", ops) + (puede("cobrar") || puede("pagar") ? th("") : "") + "</tr></thead><tbody>" +
             vis.map(function (o, i) {
               var cli = o.user_id && datos.porId[o.user_id];
               return '<tr class="fila-link" tabindex="0" data-k="' + i + '"><td data-label="Código"><b>' + esc(o.codigo || "") + "</b>" + (o.canal === "whatsapp" ? '<span class="ad-canal">' + ICO.wa + "WhatsApp</span>" : "") + "</td>" +
                 '<td data-label="Cliente">' + esc(o.nombre || "") + (cli && cli.nivel && cli.nivel !== "basico" ? ' <span class="ad-nivel ' + cli.nivel + '">' + NIVEL[cli.nivel] + "</span>" : "") + '<span class="ad-sub">' + esc(o.documento || "") + "</span></td>" +
                 '<td class="dinero" data-label="Monto">' + dinero(o.monto) + '</td><td class="dinero" data-label="Comisión">' + dinero(o.comision) + '</td><td class="dinero" data-label="Recibe"><b>' + dinero(o.neto) + "</b></td>" +
                 '<td data-label="Estado">' + chip(o.estado) + '</td><td class="fecha" data-label="Fecha">' + esc(fecha(o.creado_en)) + "</td>" +
-                (puede("pagar") ? '<td data-label="">' + (pendiente(o) ? '<button class="btn btn-primary btn-sm" data-pagar="' + i + '">Depositar</button>' : '<span class="ad-sub">Ver ›</span>') + "</td>" : "") + "</tr>";
+                (puede("cobrar") || puede("pagar") ? '<td data-label="">' + (porCobrar(o) && puede("cobrar") ? '<button class="btn btn-primary btn-sm" data-pagar="' + i + '">Confirmar pago</button>' : porDepositar(o) && puede("pagar") ? '<button class="btn btn-primary btn-sm" data-pagar="' + i + '">Depositar</button>' : '<span class="ad-sub">Ver ›</span>') + "</td>" : "") + "</tr>";
             }).join("") + "</tbody></table></div>" + paginador(lista.length, ops, "ops", ["operación", "operaciones"])
         : '<div class="ad-vacio"><h3>Sin operaciones</h3><p>Prueba con otro periodo, otro código o quita los filtros.</p></div>');
     enlazarBuscador("adBuscarOps", function (v) { ops.q = v; ops.pag = 1; });
@@ -1895,7 +2200,8 @@
     ["Ver celular y correo para contactar", "ver_contacto"],
     ["Ver números de cuenta y CCI completos", "ver_cuentas"],
     ["Aprobar o rechazar identidades y tarjetas", "revisar"],
-    ["Marcar depósitos y cancelar operaciones", "pagar"],
+    ["Confirmar que llegó el pago del cliente", "cobrar"],
+    ["Marcar depósitos (con su N° de operación)", "pagar"],
     ["Escribir notas internas", "notas"],
     ["Ver reclamos", "ver_reclamos"],
     ["Marcar reclamos como atendidos", "gestionar_reclamos"],
@@ -2058,7 +2364,7 @@
   /* ======================= despachador ======================= */
   var TITULOS = {
     inicio: ["Dashboard", "Cómo va el negocio en el periodo elegido"],
-    pendientes: ["Por revisar", "Documentos y tarjetas que esperan aprobación"],
+    pendientes: ["Bandeja de trabajo", "Verifica, confirma pagos y deposita, en orden"],
     clientes: ["Clientes", "Toda tu cartera, con su estado y lo que ha movido"],
     ficha: ["Ficha 360° del cliente", "Todo sobre una persona en una sola pantalla"],
     ops: ["Operaciones", "Cada efectivización solicitada, para depositar y dar seguimiento"],
@@ -2068,7 +2374,7 @@
     auditoria: ["Auditoría", "Historial de cambios registrado por el servidor"]
   };
   function render() {
-    var cont = $("adView"), n = datos.pendientes.length;
+    var cont = $("adView"), n = porHacer(colas());
     graficos = [];
     if (vista !== "equipo" && eqReloj) { clearInterval(eqReloj); eqReloj = null; }
     $("adBadge").textContent = n;
